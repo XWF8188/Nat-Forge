@@ -64,7 +64,7 @@
   <h1>masque-xhttp</h1>
   <p class="tagline">选协议、填参数，生成<strong>一行 SSH 命令</strong>，粘贴到 VPS 终端回车就装好节点。</p>
   <p class="en">Pick a protocol, fill the form, paste one generated command into your VPS terminal.
-    MASQUE (Surge / sing-box) and VLESS + XHTTP via Cloudflare Tunnel (all platforms). Secrets never enter the command.</p>
+    MASQUE (Surge tested on real hardware / sing-box output not yet tested) and VLESS + XHTTP via Cloudflare Tunnel (all platforms). Secrets never enter the command.</p>
 </header>
 <main>
 <section>
@@ -83,7 +83,7 @@
       <strong>VLESS + XHTTP</strong><span>经 Cloudflare Tunnel · 全平台客户端</span>
     </button>
     <button class="tab" id="tab-masque" role="tab" aria-selected="false">
-      <strong>MASQUE</strong><span>volto · HTTP/3 UDP · Surge / sing-box</span>
+      <strong>MASQUE</strong><span>volto · HTTP/3 UDP · Surge 真机实测 / sing-box 输出未真机实测</span>
     </button>
   </div>
 
@@ -169,7 +169,7 @@
     <tr><th>协议</th><th>客户端</th><th>装完输出</th></tr>
     <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
-    <tr><td>MASQUE</td><td>Surge ✅；sing-box 1.15+ ✅（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON</td></tr>
+    <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
   </table>
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
     服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，两个协议都支持。

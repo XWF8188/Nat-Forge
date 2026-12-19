@@ -1,5 +1,5 @@
 #!/bin/sh
-# masque-xhttp: MASQUE（volto）一键安装（客户端：Surge masque 策略 / sing-box 1.15+ http 出站 version 3；
+# masque-xhttp: MASQUE（volto）一键安装（客户端：Surge masque 策略已真机实测 / sing-box 1.15+ http 出站 version 3 按 volto 官方文档输出、尚未真机实测；
 #   v2rayN/Xray 的 masque 是 CONNECT-IP，不同协议，连不上）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
@@ -64,7 +64,7 @@ print_singbox() { # print_singbox <host> <password>
   [ -n "$SB_PIN" ] || SB_PIN="<cert-sha256-base64>"
   SB_TAG=$(printf '%s' "$NODE_NAME" | sed 's/\\/\\\\/g; s/"/\\"/g')
   echo ""
-  echo "-- sing-box outbound（需 sing-box 1.15+；粘进配置 outbounds 数组）--"
+  echo "-- sing-box outbound（需 sing-box 1.15+；粘进配置 outbounds 数组；按 volto 官方文档输出，尚未真机实测）--"
   cat <<EOF
 {
   "type": "http",

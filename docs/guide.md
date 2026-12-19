@@ -10,7 +10,7 @@
   - **VLESS + XHTTP**：经 Cloudflare Tunnel 对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
-  - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端只有 Surge 与 sing-box 1.15+ 能连（v2rayN 的 MASQUE 是另一种协议，连不上）；
+  - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 已真机实测能连；sing-box 1.15+ 按 volto 官方文档输出配置、尚未真机实测（v2rayN 的 MASQUE 是另一种协议，连不上）；
     需要 UDP 端口可用，NAT 小鸡要先在商家面板做 UDP 映射。
 
 流程：
@@ -27,7 +27,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（两种协议都行）；sing-box 1.15+（两种都行，MASQUE 用 http 出站）；Shadowrocket / v2rayNG / Clash（仅 VLESS） |
+| 客户端 | Surge（两种协议都行、已真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS） |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -91,6 +91,7 @@ NAT 小鸡提醒：先在商家面板确认映射是 **UDP**（MASQUE 只走 UDP
   （VLESS 的为实验性，需较新内核）；
 - **MASQUE 的 sing-box 输出**：把打印的 outbound JSON 粘进 sing-box 配置
   `outbounds` 数组（需 sing-box 1.15+，套壳如 Hiddify 看内核版本）；
+  该输出按 volto 官方文档生成，尚未真机实测，连不上先用 Surge 验证服务端；
   v2rayN 里没有能导入的 MASQUE 格式，它的 MASQUE 是 CONNECT-IP，
   与本服务不同协议，手动填也连不上。
 
