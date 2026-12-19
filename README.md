@@ -67,7 +67,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 |---|---|---|---|
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
-| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（h3=true；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
+| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 
@@ -145,7 +145,7 @@ TrustTunnel（`install/trusttunnel.sh`）：
   VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异，
   Surge 行经实测。
 - TrustTunnel 已真机实测连通（arm64 Alpine 容器，生成器安装）。
-  Surge 的 TrustTunnel 不支持 UDP 转发（h3=true 只是隧道本身走 HTTP/3）。
+  Surge 的 TrustTunnel 不支持 UDP 转发（默认行走 HTTP/2/TCP；可选行 h3=true 只是隧道本身走 HTTP/3，UDP 网络好时用）。
 
 ## 合规声明
 

@@ -108,8 +108,8 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   v2rayN 里没有能导入的 MASQUE 格式，它的 MASQUE 是 CONNECT-IP，
   与本服务不同协议，手动填也连不上；
 - **TrustTunnel 官方 App**：复制 `tt://` 深链导入（生成器填了公网 IP/域名
-  才会打印；没填可按终端提示的命令手动导出）。Surge 行带 `h3=true`
-  走 HTTP/3，UDP 不通时去掉 `h3=true` 改走 HTTP/2（TCP）；
+  才会打印；没填可按终端提示的命令手动导出）。Surge 默认行走 HTTP/2（TCP），
+  另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
   Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 已真机实测连通
   （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查。
 
@@ -137,7 +137,7 @@ MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`。里面有�
 报 UNSUPPORTED_ARCH 说明是其他架构（如 armv7、riscv），当前不支持。
 
 **测速不通**：MASQUE 查商家面板 UDP 映射与防火墙是否放行 UDP；
-TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 可先去掉 `h3=true`
+TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HTTP/2 行（不带 `h3=true`）
 走 TCP 验证；VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname
 域名端口对不对；都确认配置复制完整、无多余空格换行。
 

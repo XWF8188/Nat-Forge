@@ -1,6 +1,6 @@
 #!/bin/sh
 # tunnel-forge: TrustTunnel（AdGuard）一键安装
-# 客户端：Surge trust-tunnel 策略（h3=true 走 HTTP/3，UDP 转发 Surge 不支持）；
+# 客户端：Surge trust-tunnel 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）；
 #   官方 tt:// 深链（TrustTunnel App / CLI 客户端）。已真机实测连通。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
@@ -281,8 +281,10 @@ HOST_OUT="${SERVER_HOST:-<server-ip>}"
 echo ""
 echo "================ 客户端配置（TrustTunnel）================"
 echo "-- Surge --"
-echo "$NODE_NAME = trust-tunnel, $HOST_OUT, $PUBLIC_PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FINGERPRINT, h3=true"
-echo "NOTE h3=true 走 HTTP/3（UDP）；UDP 不通时去掉 h3=true 改走 HTTP/2（TCP）。Surge 的 TrustTunnel 不支持 UDP 转发。"
+echo "$NODE_NAME = trust-tunnel, $HOST_OUT, $PUBLIC_PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FINGERPRINT"
+echo "-- Surge 可选（HTTP/3，UDP 网络好时用）--"
+echo "$NODE_NAME-h3 = trust-tunnel, $HOST_OUT, $PUBLIC_PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FINGERPRINT, h3=true"
+echo "NOTE 默认行走 HTTP/2（TCP），更稳；可选行 h3=true 走 HTTP/3（UDP），UDP 被压/不通时用默认行。Surge 的 TrustTunnel 不支持 UDP 转发。"
 if [ -n "$SERVER_HOST" ]; then
   echo ""
   echo "-- TrustTunnel App / CLI 深链 tt:// --"

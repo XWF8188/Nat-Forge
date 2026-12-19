@@ -196,7 +196,7 @@
     <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
     <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
-    <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；✅ 真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
+    <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；✅ 真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
   </table>
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
     服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持（TrustTunnel 官方包为静态链接，已在 arm64 Alpine 容器真机实测）。
