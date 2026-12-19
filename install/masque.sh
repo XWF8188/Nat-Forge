@@ -124,17 +124,29 @@ install -m 0755 "$BIN_SRC" /usr/local/bin/volto
 # 不让 chown unknown user/group 把脚本打断（真机已踩过这个坑）。
 RUN_USER=volto
 RUN_GROUP=volto
+# 组存在性必须查组数据库：id -g <user> 查的是该用户的主组 gid，
+# 用户存在但同名组不存在时它照样成功，会误判（真机已踩过这个坑）。
+group_exists() {
+  if command -v getent >/dev/null 2>&1; then
+    getent group "$1" >/dev/null 2>&1 && return 0
+  fi
+  grep -q "^$1:" /etc/group 2>/dev/null
+}
+# chown 兜底：环境差异导致失败时不打断安装，只提示
+safe_chown() {
+  chown "$@" 2>/dev/null || echo "NOTE chown $* 失败，已跳过（不影响安装；若服务起不来请检查 /etc/volto 权限）。"
+}
 addgroup -S volto 2>/dev/null || true
 if ! id volto >/dev/null 2>&1; then
   adduser -S -D -H -G volto -s /sbin/nologin volto 2>/dev/null || true
 fi
-if ! id -u volto >/dev/null 2>&1 || ! id -g volto >/dev/null 2>&1; then
+if ! id -u volto >/dev/null 2>&1 || ! group_exists volto; then
   RUN_USER=root
-  if id -g nogroup >/dev/null 2>&1; then RUN_GROUP=nogroup; else RUN_GROUP=root; fi
+  if group_exists nogroup; then RUN_GROUP=nogroup; else RUN_GROUP=root; fi
   echo "NOTE 本环境建不出 volto 系统用户/组，降级以 $RUN_USER:$RUN_GROUP 运行（功能不受影响，隔离性弱一些）。"
 fi
 mkdir -p /etc/volto
-chown "root:$RUN_GROUP" /etc/volto
+safe_chown "root:$RUN_GROUP" /etc/volto
 chmod 0750 /etc/volto
 
 # 自签证书（与官方安装器同形态：EC secp384r1、3650 天、SAN=$SNI）
@@ -148,7 +160,7 @@ if [ ! -f /etc/volto/cert.pem ] || [ ! -f /etc/volto/key.pem ]; then
       -addext "keyUsage=critical,digitalSignature" \
       -addext "extendedKeyUsage=serverAuth" >/dev/null 2>&1 )
 fi
-chown "root:$RUN_GROUP" /etc/volto/cert.pem /etc/volto/key.pem
+safe_chown "root:$RUN_GROUP" /etc/volto/cert.pem /etc/volto/key.pem
 chmod 0644 /etc/volto/cert.pem
 chmod 0640 /etc/volto/key.pem
 
@@ -173,7 +185,7 @@ initial_rtt_ms = 150
 [log]
 level = "info"
 EOF
-chown "root:$RUN_GROUP" /etc/volto/config.toml
+safe_chown "root:$RUN_GROUP" /etc/volto/config.toml
 chmod 0640 /etc/volto/config.toml
 echo "==CONFIG TEST=="
 /usr/local/bin/volto --check-config --config /etc/volto/config.toml
