@@ -119,12 +119,22 @@ BIN_SRC=$(find . -type f -name volto | head -1)
 install -m 0755 "$BIN_SRC" /usr/local/bin/volto
 /usr/local/bin/volto --version || true
 
-# 专用系统用户（无登录 shell、无家目录）
+# 专用系统用户（无登录 shell、无家目录）：先建组再建用户并验证。
+# 容器环境可能建不出用户/组（如只读 /etc/passwd），此时降级 root 运行，
+# 不让 chown unknown user/group 把脚本打断（真机已踩过这个坑）。
+RUN_USER=volto
+RUN_GROUP=volto
+addgroup -S volto 2>/dev/null || true
 if ! id volto >/dev/null 2>&1; then
-  adduser -S -D -H -s /sbin/nologin volto
+  adduser -S -D -H -G volto -s /sbin/nologin volto 2>/dev/null || true
+fi
+if ! id -u volto >/dev/null 2>&1 || ! id -g volto >/dev/null 2>&1; then
+  RUN_USER=root
+  if id -g nogroup >/dev/null 2>&1; then RUN_GROUP=nogroup; else RUN_GROUP=root; fi
+  echo "NOTE 本环境建不出 volto 系统用户/组，降级以 $RUN_USER:$RUN_GROUP 运行（功能不受影响，隔离性弱一些）。"
 fi
 mkdir -p /etc/volto
-chown root:volto /etc/volto
+chown "root:$RUN_GROUP" /etc/volto
 chmod 0750 /etc/volto
 
 # 自签证书（与官方安装器同形态：EC secp384r1、3650 天、SAN=$SNI）
@@ -138,7 +148,7 @@ if [ ! -f /etc/volto/cert.pem ] || [ ! -f /etc/volto/key.pem ]; then
       -addext "keyUsage=critical,digitalSignature" \
       -addext "extendedKeyUsage=serverAuth" >/dev/null 2>&1 )
 fi
-chown root:volto /etc/volto/cert.pem /etc/volto/key.pem
+chown "root:$RUN_GROUP" /etc/volto/cert.pem /etc/volto/key.pem
 chmod 0644 /etc/volto/cert.pem
 chmod 0640 /etc/volto/key.pem
 
@@ -163,7 +173,7 @@ initial_rtt_ms = 150
 [log]
 level = "info"
 EOF
-chown root:volto /etc/volto/config.toml
+chown "root:$RUN_GROUP" /etc/volto/config.toml
 chmod 0640 /etc/volto/config.toml
 echo "==CONFIG TEST=="
 /usr/local/bin/volto --check-config --config /etc/volto/config.toml
@@ -173,13 +183,13 @@ echo "==CONFIG TEST=="
 if [ "$INTERNAL_PORT" -lt 1024 ] && command -v setcap >/dev/null; then
   setcap cap_net_bind_service=+ep /usr/local/bin/volto || true
 fi
-cat > /etc/init.d/volto <<'EOS'
+cat > /etc/init.d/volto <<EOS
 #!/sbin/openrc-run
 name="volto"
 description="volto MASQUE proxy (HTTP/3 CONNECT + CONNECT-UDP)"
 command="/usr/local/bin/volto"
 command_args="--config /etc/volto/config.toml"
-command_user="volto:volto"
+command_user="$RUN_USER:$RUN_GROUP"
 command_background=true
 pidfile="/run/volto.pid"
 output_log="/var/log/volto.log"
