@@ -45,7 +45,7 @@ assert.strictEqual(
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
 );
 // 指定协议非交互：四档都走 uninstall.sh + PROTOCOL
-for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "all"]) {
+for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "snell", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
@@ -60,7 +60,7 @@ assert.strictEqual(
   "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh"
 );
-for (const c of ["tf-a1b2c3", "all", "masque"]) {
+for (const c of ["tf-a1b2c3", "all", "masque", "snell"]) {
   assert.strictEqual(
     buildInfoCommand(c),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
@@ -97,6 +97,19 @@ cmd = buildCommand("hysteria2.sh", {
 assert(cmd.includes("PORT_HOPPING='1'") && cmd.includes("PUBLIC_PORT_RANGE='20000-30000'") &&
   cmd.includes("HOP_INTERVAL='30'"), "hy2 跳跃拼接不对: " + cmd);
 
+// Snell v6 命令拼接（TCP 栏，mode 带进命令）
+cmd = buildCommand("snell.sh", {
+  NODE_NAME: "SNELL-01", PUBLIC_PORT: "443", INTERNAL_PORT: "443",
+  SERVER_HOST: "203.0.113.10", MODE: "default",
+});
+assert.strictEqual(
+  cmd,
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/snell.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/snell.sh)" +
+    " | env NODE_NAME='SNELL-01' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
+    " SERVER_HOST='203.0.113.10' MODE='default' sh"
+);
+
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");
 
@@ -118,6 +131,8 @@ assert.strictEqual(byId.trusttunnel.group, "udp");
 assert(byId.trusttunnel.transport.includes("双栈") && byId.trusttunnel.dual);
 assert.strictEqual(byId.hysteria2.group, "udp");
 assert.strictEqual(byId.hysteria2.script, "hysteria2.sh");
+assert.strictEqual(byId.snell.group, "tcp");
+assert.strictEqual(byId.snell.script, "snell.sh");
 
 // 自适应布局钩子：桌面左右分栏 + 右侧 sticky，协议卡自动换行，手机两列紧凑卡
 for (const hook of [
