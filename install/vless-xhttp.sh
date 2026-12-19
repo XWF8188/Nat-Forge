@@ -1,0 +1,243 @@
+#!/bin/sh
+# masque-xhttp: VLESS + XHTTP + Cloudflare Tunnel 一键安装（独立脚本版）
+# 用法（在 VPS 终端粘贴生成器给出的命令）：
+#   curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh \
+#     | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
+# 参数经环境变量传入；TUNNEL_TOKEN 不进命令，未提供时运行时隐藏输入。
+# 固定版本 + SHA256 校验；独立目录 /opt/vless-xhttp 与独立服务名，不动已有服务；
+# 内部端口被占或已有本实例配置时停下报错，绝不擅自换端口/停服务。
+# 支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64（arm64 明确报错）。
+set -eu
+DIR=/opt/vless-xhttp
+XRAY_VERSION=v26.11.9
+XRAY_SHA256=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+CLOUDFLARED_VERSION=2026.12.2
+CLOUDFLARED_SHA256=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2
+
+NODE_NAME="${NODE_NAME:-VLESS-XHTTP}"
+TUNNEL_DOMAIN="${TUNNEL_DOMAIN:-}"
+INTERNAL_PORT="${INTERNAL_PORT:-10000}"
+XHTTP_PATH="${XHTTP_PATH:-}"
+CLIENT_UUID="${CLIENT_UUID:-}"
+TUNNEL_TOKEN="${TUNNEL_TOKEN:-}"
+
+die() { echo "ERROR $1" >&2; exit "${2:-1}"; }
+[ -n "$TUNNEL_DOMAIN" ] || die "缺少 TUNNEL_DOMAIN（Cloudflare Tunnel 绑定的主机名，如 node.example.com）" 2
+case "$INTERNAL_PORT" in ''|*[!0-9]*) die "INTERNAL_PORT 必须是数字端口" 2;; esac
+[ "$INTERNAL_PORT" -ge 1 ] && [ "$INTERNAL_PORT" -le 65535 ] || die "INTERNAL_PORT 超出 1-65535" 2
+if [ -z "$XHTTP_PATH" ]; then
+  # 自动生成随机路径 /xhttp-<16位hex>
+  if command -v openssl >/dev/null; then RAND=$(openssl rand -hex 8);
+  else RAND=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n'); fi
+  XHTTP_PATH="/xhttp-$RAND"
+fi
+case "$XHTTP_PATH" in /*) ;; *) XHTTP_PATH="/$XHTTP_PATH";; esac
+
+# Tunnel token：环境变量没有就在终端隐藏输入，绝不进命令历史
+if [ -z "$TUNNEL_TOKEN" ]; then
+  if [ -r /dev/tty ]; then
+    printf '请粘贴 Cloudflare Tunnel token（输入不显示，回车确认）: ' > /dev/tty
+    stty -echo < /dev/tty 2>/dev/null || true
+    IFS= read -r TUNNEL_TOKEN < /dev/tty || true
+    stty echo < /dev/tty 2>/dev/null || true
+    printf '\n' > /dev/tty
+  fi
+fi
+[ -n "$TUNNEL_TOKEN" ] || die "缺少 TUNNEL_TOKEN（Cloudflare Zero Trust 后台建 Tunnel 时复制的那串）" 2
+
+if [ -e "$DIR/config.json" ]; then die "ALREADY_EXISTS $DIR/config.json（已有实例，清理或改名备份后重跑）" 3; fi
+if ss -tln 2>/dev/null | grep -q ":$INTERNAL_PORT "; then
+  die "PORT_OCCUPIED $INTERNAL_PORT（换一个内部端口，并同步改 Cloudflare ingress）" 4
+fi
+case "$(uname -m)" in
+  x86_64|amd64) ;;
+  *) die "UNSUPPORTED_ARCH $(uname -m)（本脚本固定 amd64 包，arm64 需改下载地址与校验和）" 5 ;;
+esac
+command -v curl >/dev/null || { command -v apk >/dev/null && apk add --no-cache curl ca-certificates; } \
+  || { command -v apt-get >/dev/null && apt-get update -qq && apt-get install -y -qq curl ca-certificates; }
+command -v unzip >/dev/null || { command -v apk >/dev/null && apk add --no-cache unzip; } \
+  || { command -v apt-get >/dev/null && apt-get install -y -qq unzip; }
+
+mkdir -p "$DIR" /tmp/vless-dl
+cd /tmp/vless-dl
+echo "==DOWNLOAD XRAY $XRAY_VERSION=="
+curl -fL --retry 3 -o xray.zip \
+  "https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/Xray-linux-64.zip"
+echo "$XRAY_SHA256  xray.zip" | sha256sum -c -
+unzip -o -q xray.zip xray geoip.dat geosite.dat -d "$DIR"
+echo "==DOWNLOAD CLOUDFLARED $CLOUDFLARED_VERSION=="
+curl -fL --retry 3 -o "$DIR/cloudflared" \
+  "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64"
+echo "$CLOUDFLARED_SHA256  $DIR/cloudflared" | sha256sum -c -
+chmod +x "$DIR/xray" "$DIR/cloudflared"
+"$DIR/xray" version | head -1
+"$DIR/cloudflared" --version
+
+# 生成 VLESS Encryption 密钥对（ML-KEM-768 一对 = vlessenc 输出的第二对）
+"$DIR/xray" vlessenc > "$DIR/vlessenc.txt"
+chmod 600 "$DIR/vlessenc.txt"
+DECRYPTION=$(grep '"decryption"' "$DIR/vlessenc.txt" | sed -n '2p' | sed 's/.*: *"//;s/".*//')
+ENCRYPTION=$(grep '"encryption"' "$DIR/vlessenc.txt" | sed -n '2p' | sed 's/.*: *"//;s/".*//')
+UUID="$CLIENT_UUID"
+if [ -z "$UUID" ]; then UUID=$("$DIR/xray" uuid); fi
+cat > "$DIR/config.json" <<EOF
+{
+  "log": {"loglevel": "warning"},
+  "inbounds": [{
+    "tag": "vless-xhttp-in",
+    "listen": "127.0.0.1",
+    "port": $INTERNAL_PORT,
+    "protocol": "vless",
+    "settings": {
+      "clients": [{"id": "$UUID", "flow": "xtls-rprx-vision"}],
+      "decryption": "$DECRYPTION"
+    },
+    "streamSettings": {
+      "network": "xhttp",
+      "security": "none",
+      "xhttpSettings": {"path": "$XHTTP_PATH", "host": "$TUNNEL_DOMAIN", "mode": "packet-up"}
+    },
+    "sniffing": {"enabled": true, "destOverride": ["http", "tls", "quic"]}
+  }],
+  "outbounds": [
+    {"tag": "direct", "protocol": "freedom"},
+    {"tag": "block", "protocol": "blackhole"}
+  ]
+}
+EOF
+chmod 600 "$DIR/config.json"
+printf '%s' "$TUNNEL_TOKEN" > "$DIR/tunnel.token"
+chmod 600 "$DIR/tunnel.token"
+unset TUNNEL_TOKEN
+echo "==CONFIG TEST=="
+"$DIR/xray" run -test -c "$DIR/config.json"
+
+# 服务：OpenRC（Alpine）与 systemd（Debian/Ubuntu）二选一，服务名独立
+if command -v rc-service >/dev/null; then
+  cat > /etc/init.d/vless-xhttp <<'EOS'
+#!/sbin/openrc-run
+name="vless-xhttp"
+description="Xray VLESS XHTTP (CF Tunnel)"
+command="/opt/vless-xhttp/xray"
+command_args="run -c /opt/vless-xhttp/config.json"
+command_background=true
+pidfile="/run/vless-xhttp.pid"
+output_log="/var/log/vless-xhttp.log"
+error_log="/var/log/vless-xhttp.log"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+depend() { need net; after firewall; }
+EOS
+  cat > /etc/init.d/cloudflared-vless <<'EOS'
+#!/sbin/openrc-run
+name="cloudflared-vless"
+description="Cloudflare Tunnel for VLESS XHTTP"
+command="/opt/vless-xhttp/cloudflared"
+command_args="tunnel --no-autoupdate --edge-ip-version auto --protocol http2 run --token-file /opt/vless-xhttp/tunnel.token"
+command_background=true
+pidfile="/run/cloudflared-vless.pid"
+output_log="/var/log/cloudflared-vless.log"
+error_log="/var/log/cloudflared-vless.log"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+depend() { need net; after vless-xhttp; }
+EOS
+  chmod +x /etc/init.d/vless-xhttp /etc/init.d/cloudflared-vless
+  rc-update add vless-xhttp default
+  rc-update add cloudflared-vless default
+  rc-service vless-xhttp start
+  sleep 2
+  rc-service cloudflared-vless start
+elif command -v systemctl >/dev/null; then
+  cat > /etc/systemd/system/vless-xhttp.service <<'EOS'
+[Unit]
+Description=Xray VLESS XHTTP (CF Tunnel)
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStart=/opt/vless-xhttp/xray run -c /opt/vless-xhttp/config.json
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+EOS
+  cat > /etc/systemd/system/cloudflared-vless.service <<'EOS'
+[Unit]
+Description=Cloudflare Tunnel for VLESS XHTTP
+After=network-online.target vless-xhttp.service
+Wants=network-online.target
+[Service]
+ExecStart=/opt/vless-xhttp/cloudflared tunnel --no-autoupdate --edge-ip-version auto --protocol http2 run --token-file /opt/vless-xhttp/tunnel.token
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+EOS
+  systemctl daemon-reload
+  systemctl enable --now vless-xhttp cloudflared-vless
+else
+  die "UNSUPPORTED_INIT（需要 OpenRC 或 systemd）" 6
+fi
+sleep 8
+echo "==LISTEN=="
+ss -tlnp 2>/dev/null | grep ":$INTERNAL_PORT" || echo "NOT_LISTENING"
+echo "==LOCAL CURL=="
+curl -s -o /dev/null -w "local_http=%{http_code}\n" "http://127.0.0.1:$INTERNAL_PORT$XHTTP_PATH" || true
+echo "==EXTERNAL CURL=="
+# 普通 GET 访问 XHTTP 路径返回 404 属正常；与本机一致说明隧道 ingress 已通
+curl -s -o /dev/null -w "external_http=%{http_code} time=%{time_total}\n" --max-time 20 \
+  "https://$TUNNEL_DOMAIN$XHTTP_PATH" || echo "external_curl_failed"
+rm -rf /tmp/vless-dl
+
+# ---- 客户端配置（全平台）----
+PATH_ENC=$(printf '%s' "$XHTTP_PATH" | sed 's|/|%2F|g')
+echo ""
+echo "================ 客户端配置 ================"
+echo "节点名: $NODE_NAME"
+echo "UUID: $UUID"
+echo "XHTTP 路径: $XHTTP_PATH"
+echo ""
+echo "-- Surge --"
+echo "$NODE_NAME = vless, $TUNNEL_DOMAIN, 443, uuid=$UUID, flow=xtls-rprx-vision, encryption=$ENCRYPTION, xhttp=true, xhttp-path=$XHTTP_PATH, sni=$TUNNEL_DOMAIN, xhttp-host=$TUNNEL_DOMAIN, tls=true"
+echo ""
+echo "-- 分享链接 vless://（Shadowrocket / v2rayNG / Streisand 等；实验性，encryption 参数支持程度因客户端而异）--"
+echo "vless://$UUID@$TUNNEL_DOMAIN:443?encryption=$ENCRYPTION&flow=xtls-rprx-vision&security=tls&sni=$TUNNEL_DOMAIN&type=xhttp&host=$TUNNEL_DOMAIN&path=$PATH_ENC&mode=packet-up#$NODE_NAME"
+echo ""
+echo "-- Clash / Mihomo YAML 片段（实验性：需支持 xhttp 与 VLESS encryption 的内核版本）--"
+cat <<EOF
+- name: $NODE_NAME
+  type: vless
+  server: $TUNNEL_DOMAIN
+  port: 443
+  uuid: $UUID
+  flow: xtls-rprx-vision
+  encryption: $ENCRYPTION
+  tls: true
+  servername: $TUNNEL_DOMAIN
+  network: xhttp
+  xhttp-opts:
+    path: $XHTTP_PATH
+    host: $TUNNEL_DOMAIN
+    mode: packet-up
+EOF
+echo ""
+echo "-- sing-box JSON outbound 片段（实验性：xhttp transport 与 encryption 支持程度因版本而异）--"
+cat <<EOF
+{
+  "type": "vless",
+  "tag": "$NODE_NAME",
+  "server": "$TUNNEL_DOMAIN",
+  "server_port": 443,
+  "uuid": "$UUID",
+  "flow": "xtls-rprx-vision",
+  "encryption": "$ENCRYPTION",
+  "tls": {"enabled": true, "server_name": "$TUNNEL_DOMAIN"},
+  "transport": {"type": "xhttp", "host": "$TUNNEL_DOMAIN", "path": "$XHTTP_PATH", "mode": "packet-up"}
+}
+EOF
+echo ""
+echo "NOTE Cloudflare 后台 Public Hostname 须指向 http://127.0.0.1:$INTERNAL_PORT，"
+echo "NOTE external_http=404 与 local_http=404 一致即隧道已通；配置含 UUID/加密密钥，别发公开群。"
+echo "DEPLOY_DONE"

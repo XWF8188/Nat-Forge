@@ -1,0 +1,129 @@
+# masque-xhttp 新手教程
+
+一行命令在自己的 VPS 上装节点：网页生成命令，SSH 粘贴回车，装完导入客户端。
+不用在电脑装任何软件，不用把 SSH 密码告诉任何人。
+
+## 这是什么，适合谁
+
+- 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
+- 两种协议二选一：
+  - **VLESS + XHTTP**：经 Cloudflare Tunnel 对外，客户端连你的隧道域名 443，
+    全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
+    NAT 小鸡不用做端口映射，这是它最大的好处。
+  - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，但**只有 Surge 能连**；
+    需要 UDP 端口可用，NAT 小鸡要先在商家面板做 UDP 映射。
+
+流程：
+
+```
+打开生成器网页 ──► 选协议填参数 ──► 复制一行命令
+      ──► SSH 登录 VPS 粘贴回车 ──►（VLESS 隐藏输入 Tunnel token）
+      ──► 终端打印客户端配置 ──► 导入客户端测速
+```
+
+## 准备清单
+
+| 需要 | 说明 |
+|---|---|
+| VPS 一台 | Alpine / Debian / Ubuntu，amd64，能 SSH 登录、能上网下载；root 或 sudo |
+| SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
+| 客户端 | Surge（两种协议都行）或 Shadowrocket / v2rayNG / Clash / sing-box（仅 VLESS） |
+| Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
+
+## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
+
+1. 登录 Cloudflare 后台，左侧 **Zero Trust** → **Networks** → **Tunnels**
+   → **Create a tunnel**，类型选 Cloudflared，起个名字；
+2. 页面会给一串 **Tunnel token**（一长串字符），先复制保存好，
+   等下命令运行时粘贴。**不要发到聊天或公开群**；
+3. 继续到 **Public Hostname**：Subdomain 填一个子域名（如 `node`），
+   Domain 选你的域名，Service 类型选 `HTTP`，
+   URL 填 `localhost:10000`（端口与生成器里填的内部端口一致）；
+4. 保存。隧道状态暂时不是 Healthy 没关系，服务器上 cloudflared 跑起来后会自动变。
+
+## 第二步：打开生成器填参数
+
+打开 https://xwf8188.github.io/masque-xhttp/ ，选协议标签。
+
+VLESS 逐项：
+
+| 栏位 | 填什么 |
+|---|---|
+| 节点名称 | 客户端里显示的名字，如 `NL-01` |
+| 隧道域名 | 第一步建的主机名，如 `node.example.com` |
+| Xray 内部端口 | 默认 10000；改了要同步改 Cloudflare 的 Service URL 端口 |
+| XHTTP 路径 / UUID | 留空，页面自动随机生成并显示 |
+
+MASQUE 逐项：
+
+| 栏位 | 填什么 |
+|---|---|
+| 节点名称 / 用户名 | 自己起；密码不用填，服务器自动生成 |
+| UDP 公网端口 | Surge 连的端口。独立 IP 填 443；NAT 小鸡填商家面板 UDP 映射的**外侧**端口 |
+| UDP 内部端口 | volto 监听端口。无 NAT 与公网相同；NAT 填映射的**内侧**端口 |
+| 服务器公网 IP | NAT 机器建议填商家给的公网 IP；独立 IP 可留空 |
+
+NAT 小鸡提醒：先在商家面板确认映射是 **UDP**（MASQUE 只走 UDP），
+外侧端口→内侧端口对上生成器里填的两个数。VLESS 走隧道不需要映射。
+
+## 第三步：SSH 粘贴命令
+
+1. 复制生成器给出的一行命令；
+2. SSH 登录 VPS（`ssh root@你的IP -p 端口`，或商家面板的网页终端）；
+3. 粘贴回车。脚本会下载固定版本的程序并校验、写配置、注册开机自启、启动自测，
+   半分钟到几分钟，中途不要关终端；
+4. VLESS 会出现提示 `请粘贴 Cloudflare Tunnel token（输入不显示…）`：
+   粘贴第一步复制的 token 回车。输入不显示是正常的，不进命令历史。
+
+不放心 `curl | sh`：生成器页面有「先看脚本源码」链接，审完再跑；
+也可以先 `curl -fsSLO <脚本地址>` 下载到文件、看完再 `sh 文件名`。
+
+## 第四步：导入客户端
+
+装完终端打印「客户端配置」段：
+
+- **Surge**：整行复制（`名字 = vless, ...` 或 `名字 = masque, ...`），
+  发到手机，Surge → 策略 → 从剪贴板导入，点测速，有延迟数字就是通了；
+- **Shadowrocket / v2rayNG 等**：复制 `vless://` 分享链接导入
+  （实验性，个别客户端对 xhttp/encryption 支持不全，连不上换 Surge 验证服务端）；
+- **Clash/Mihomo、sing-box**：把 YAML/JSON 片段粘进配置对应位置
+  （实验性，需较新内核）。
+
+VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
+普通 GET 访问 XHTTP 路径本就返回 404，两边一致说明隧道已通。
+若 `external_curl_failed`，多半是 Cloudflare Public Hostname 没配对，
+回第一步核对域名与端口，等一两分钟再测。
+
+## 常见问题
+
+**端口被占（PORT_OCCUPIED）**：内部端口已被别的程序占用。
+换一个端口重新生成命令；VLESS 还要同步改 Cloudflare Service URL 的端口。
+脚本绝不会擅自换端口或停掉你的已有服务。
+
+**已有实例（ALREADY_EXISTS）**：之前装过（或装一半失败）。
+确认不要旧配置后删掉再重跑：VLESS 删 `/opt/vless-xhttp` 及对应服务文件；
+MASQUE 删 `/etc/volto`。里面有已生成的密钥/token，删了客户端配置要换新的，
+不确定先改名备份。
+
+**MASQUE 在 Alpine 上报错（MANUAL_REQUIRED）**：当前 MASQUE 只自动部署
+systemd（Debian/Ubuntu）。Alpine 机器改用 VLESS，或手动适配 volto 静态二进制。
+
+**arm64 机器报错（UNSUPPORTED_ARCH）**：当前只支持 amd64。
+
+**测速不通**：MASQUE 查商家面板 UDP 映射与防火墙是否放行 UDP；
+VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname 域名端口对不对；
+两种都确认配置复制完整、无多余空格换行。
+
+**命令能转发给别人吗**：命令不含密码/token，可以。但装完打印的客户端
+配置含钥匙，不要发公开群。
+
+**怎么卸载/撤销**：停服务并删目录（见上），VLESS 再去 Cloudflare 后台
+删除 Tunnel；MASQUE 删 `/etc/volto` 后旧配置行即失效。
+
+## 安全须知
+
+- Tunnel token 只在终端隐藏输入，不进命令、不进历史；谁拿到 token
+  就能冒充你的隧道，泄露了去 Cloudflare 后台重置/删除重建。
+- 脚本固定版本 + SHA256 校验下载文件，volto 安装器另有 release 签名校验；
+  但 `curl | sh` 本身信任本仓库，先看源码再跑是你的权利。
+- MASQUE 配置行里的证书指纹是信任锚，原样保留，不要用 skip-cert-verify 代替。

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>masque-xhttp — 一行命令装节点</title>
+<meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP 节点。全平台客户端，敏感 token 不进命令。">
+<style>
+  :root{--bg:#fbfdfc;--surface:#fff;--header:#eff8f2;--ink:#17352a;--muted:#557065;
+    --accent:#08634d;--accent-dark:#064e3c;--border:#d7e8de;--code-bg:#0e2a21;--code-ink:#d9f2e4}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.65;font-size:16px}
+  header{background:var(--header);border-bottom:1px solid var(--border);
+    padding:2.6rem 1.25rem 2.2rem;text-align:center}
+  header h1{margin:0 0 .5rem;font-size:2.1rem;color:var(--accent-dark)}
+  header .tagline{margin:0 auto .6rem;max-width:44rem;font-size:1.08rem}
+  header .en{margin:0 auto;max-width:44rem;color:var(--muted);font-size:.95rem}
+  main{max-width:56rem;margin:0 auto;padding:2rem 1.25rem 3rem}
+  section{margin:0 0 2.4rem}
+  h2{font-size:1.35rem;color:var(--accent-dark);border-bottom:2px solid var(--border);
+    padding-bottom:.4rem;margin:0 0 1rem}
+  .tabs{display:flex;gap:.6rem;margin:0 0 1.1rem;flex-wrap:wrap}
+  .tab{flex:1;min-width:10rem;padding:.8rem 1rem;border:2px solid var(--border);
+    border-radius:.75rem;background:var(--surface);cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
+  .tab strong{display:block;font-size:1.05rem;color:var(--accent-dark)}
+  .tab span{color:var(--muted);font-size:.9rem}
+  .tab[aria-selected="true"]{border-color:var(--accent);background:var(--header)}
+  .field{margin:0 0 1rem}
+  label{display:block;font-weight:600;color:var(--accent-dark);margin:0 0 .3rem}
+  input{width:100%;padding:.6rem .75rem;border:1px solid var(--border);border-radius:.5rem;
+    font:inherit;background:var(--surface);color:var(--ink)}
+  input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .hint{color:var(--muted);font-size:.9rem;margin:.3rem 0 0}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+  @media (max-width:640px){.row{grid-template-columns:1fr}header h1{font-size:1.65rem}}
+  pre{background:var(--code-bg);color:var(--code-ink);border-radius:.75rem;
+    padding:1rem 1.1rem;overflow-x:auto;font-size:.9rem;line-height:1.55;white-space:pre-wrap;word-break:break-all}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  p code,li code{background:var(--header);padding:.05rem .35rem;border-radius:.3rem;font-size:.92em}
+  .btn{display:inline-block;background:var(--accent);color:#fff;border:0;cursor:pointer;
+    padding:.6rem 1.4rem;border-radius:.5rem;font-weight:600;font:inherit;text-decoration:none}
+  .btn:hover{background:var(--accent-dark)}
+  .btn.ghost{background:var(--surface);color:var(--accent);border:1px solid var(--accent)}
+  .actions{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:.8rem 0 0}
+  ol.steps{counter-reset:step;list-style:none;padding:0;margin:0}
+  ol.steps li{position:relative;padding:.4rem 0 .4rem 3rem;margin:.6rem 0}
+  ol.steps li::before{counter-increment:step;content:counter(step);position:absolute;left:0;top:.35rem;
+    width:2rem;height:2rem;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;
+    display:flex;align-items:center;justify-content:center}
+  table{border-collapse:collapse;width:100%;margin:.75rem 0}
+  th,td{border:1px solid var(--border);padding:.55rem .7rem;text-align:left;vertical-align:top}
+  th{background:var(--header);color:var(--accent-dark)}
+  .muted{color:var(--muted)}
+  footer{border-top:1px solid var(--border);padding:1.5rem 1.25rem 2.5rem;
+    text-align:center;color:var(--muted);font-size:.92rem}
+  footer a{color:var(--accent)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>masque-xhttp</h1>
+  <p class="tagline">选协议、填参数，生成<strong>一行 SSH 命令</strong>，粘贴到 VPS 终端回车就装好节点。</p>
+  <p class="en">Pick a protocol, fill the form, paste one generated command into your VPS terminal.
+    MASQUE (Surge) and VLESS + XHTTP via Cloudflare Tunnel (all platforms). Secrets never enter the command.</p>
+</header>
+<main>
+<section>
+  <h2>三步装好</h2>
+  <ol class="steps">
+    <li>在下面选协议、填参数，复制生成的一行命令。</li>
+    <li>SSH 登录你的 VPS，粘贴命令回车。VLESS 会提示粘贴 Cloudflare Tunnel token（隐藏输入，不进命令历史）。</li>
+    <li>装完终端打印客户端配置，导入 Surge / Shadowrocket / Clash / sing-box 测速。</li>
+  </ol>
+</section>
+
+<section>
+  <h2>命令生成器</h2>
+  <div class="tabs" role="tablist">
+    <button class="tab" id="tab-vless" role="tab" aria-selected="true">
+      <strong>VLESS + XHTTP</strong><span>经 Cloudflare Tunnel · 全平台客户端</span>
+    </button>
+    <button class="tab" id="tab-masque" role="tab" aria-selected="false">
+      <strong>MASQUE</strong><span>volto · HTTP/3 UDP · Surge 专属</span>
+    </button>
+  </div>
+
+  <form id="form-vless" autocomplete="off">
+    <div class="row">
+      <div class="field"><label for="v-name">节点名称</label>
+        <input id="v-name" value="NL-01"><p class="hint">客户端里显示的名字，自己起。</p></div>
+      <div class="field"><label for="v-domain">隧道域名</label>
+        <input id="v-domain" placeholder="node.example.com">
+        <p class="hint">先在 Cloudflare Zero Trust 建 Tunnel 并绑定这个主机名，ingress 指向 <code>http://127.0.0.1:内部端口</code>。</p></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="v-port">Xray 内部端口</label>
+        <input id="v-port" type="number" value="10000" min="1" max="65535">
+        <p class="hint">只监听 127.0.0.1，选没被占用的；须与 Cloudflare ingress 端口一致。NAT 机器不用做端口映射。</p></div>
+      <div class="field"><label for="v-path">XHTTP 路径（留空自动生成）</label>
+        <input id="v-path" placeholder="留空自动生成随机路径">
+        <p class="hint">生成后会显示在命令里，客户端配置自动带上。</p></div>
+    </div>
+    <div class="field"><label for="v-uuid">UUID（留空自动生成）</label>
+      <input id="v-uuid" placeholder="留空自动生成">
+      <p class="hint">Tunnel token 不在这里填：命令运行后在终端隐藏输入，不进命令与历史。</p></div>
+  </form>
+
+  <form id="form-masque" autocomplete="off" hidden>
+    <div class="row">
+      <div class="field"><label for="m-name">节点名称</label>
+        <input id="m-name" value="MASQUE-01"><p class="hint">Surge 里显示的策略名。</p></div>
+      <div class="field"><label for="m-user">MASQUE 用户名</label>
+        <input id="m-user" value="surge"><p class="hint">密码由服务器自动生成，装完打印。</p></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="m-public">UDP 公网端口</label>
+        <input id="m-public" type="number" value="443" min="1" max="65535">
+        <p class="hint">Surge 连的端口。NAT 小鸡填商家面板映射的<strong>外侧</strong> UDP 端口。</p></div>
+      <div class="field"><label for="m-internal">UDP 内部端口</label>
+        <input id="m-internal" type="number" value="443" min="1" max="65535">
+        <p class="hint">volto 实际监听端口。无 NAT 时与公网端口相同；NAT 时填映射的内侧端口。</p></div>
+    </div>
+    <div class="field"><label for="m-host">服务器公网 IP / 域名（可选）</label>
+      <input id="m-host" placeholder="留空则用安装器探测到的 IP">
+      <p class="hint">NAT 机器探测到的可能是内网地址，建议填商家面板给的公网 IP。</p></div>
+  </form>
+
+  <h3>生成的一行命令</h3>
+  <pre><code id="cmd"></code></pre>
+  <div class="actions">
+    <button class="btn" id="copy" type="button">复制命令</button>
+    <a class="btn ghost" id="src" href="#" target="_blank" rel="noopener">先看脚本源码</a>
+    <span class="muted" id="copied" hidden>已复制，去 VPS 终端粘贴回车。</span>
+  </div>
+  <p class="hint">命令里没有密码和 token：MASQUE 密码服务器自动生成，Tunnel token 运行时隐藏输入。
+    不放心 <code>curl | sh</code> 就先点「先看脚本源码」审一遍，脚本固定版本并校验下载文件。</p>
+</section>
+
+<section>
+  <h2>客户端支持</h2>
+  <table>
+    <tr><th>协议</th><th>客户端</th><th>装完输出</th></tr>
+    <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
+        <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
+    <tr><td>MASQUE</td><td>Surge 专属（其他客户端的 MASQUE 实现不兼容）</td><td>Surge 配置行（含证书指纹）</td></tr>
+  </table>
+  <p class="muted">服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64。
+    MASQUE 当前只自动部署 systemd；详细步骤见
+    <a href="https://github.com/XWF8188/masque-xhttp/blob/main/docs/guide.md">新手教程</a>。</p>
+</section>
+</main>
+<footer>
+  <p><a href="https://github.com/XWF8188/masque-xhttp">GitHub 仓库</a> · MIT ·
+    通用部署工具，请仅在你拥有或获授权管理的服务器上使用，并遵守所在地区法律法规。</p>
+</footer>
+<script>
+"use strict";
+/* === generator-logic-start（tests 抽取此段验证拼接与转义）=== */
+var RAW = "https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/";
+function shellQuote(v) {
+  return "'" + String(v).replace(/'/g, "'\\''") + "'";
+}
+function buildCommand(script, env) {
+  var parts = [];
+  Object.keys(env).forEach(function (k) {
+    var v = env[k];
+    if (v === "" || v === null || v === undefined) return;
+    parts.push(k + "=" + shellQuote(v));
+  });
+  return "curl -fsSL " + RAW + script + " | env " + parts.join(" ") + " sh";
+}
+function randomHex(bytes) {
+  var a = new Uint8Array(bytes);
+  (globalThis.crypto || {}).getRandomValues
+    ? crypto.getRandomValues(a)
+    : a.forEach(function (_, i) { a[i] = Math.floor(Math.random() * 256); });
+  return Array.prototype.map.call(a, function (b) {
+    return ("0" + b.toString(16)).slice(-2);
+  }).join("");
+}
+function randomUuid() {
+  if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
+  var h = randomHex(16);
+  return h.slice(0,8)+"-"+h.slice(8,12)+"-4"+h.slice(13,16)+"-"+
+    "89ab"[parseInt(h[16],16)%4]+h.slice(17,20)+"-"+h.slice(20,32);
+}
+/* === generator-logic-end === */
+
+var proto = "vless";
+var $ = function (id) { return document.getElementById(id); };
+function val(id) { return $(id).value.trim(); }
+function render() {
+  var cmd, script;
+  if (proto === "vless") {
+    if (!val("v-path")) $("v-path").value = "/xhttp-" + randomHex(8);
+    if (!val("v-uuid")) $("v-uuid").value = randomUuid();
+    script = "vless-xhttp.sh";
+    cmd = buildCommand(script, {
+      NODE_NAME: val("v-name") || "VLESS-XHTTP",
+      TUNNEL_DOMAIN: val("v-domain") || "node.example.com",
+      INTERNAL_PORT: val("v-port") || "10000",
+      XHTTP_PATH: val("v-path"),
+      CLIENT_UUID: val("v-uuid")
+    });
+  } else {
+    script = "masque.sh";
+    cmd = buildCommand(script, {
+      NODE_NAME: val("m-name") || "MASQUE-01",
+      MASQUE_USERNAME: val("m-user") || "surge",
+      PUBLIC_PORT: val("m-public") || "443",
+      INTERNAL_PORT: val("m-internal") || val("m-public") || "443",
+      SERVER_HOST: val("m-host")
+    });
+  }
+  $("cmd").textContent = cmd;
+  $("src").href = "https://github.com/XWF8188/masque-xhttp/blob/main/install/" + script;
+  $("copied").hidden = true;
+}
+function select(p) {
+  proto = p;
+  $("tab-vless").setAttribute("aria-selected", p === "vless");
+  $("tab-masque").setAttribute("aria-selected", p === "masque");
+  $("form-vless").hidden = p !== "vless";
+  $("form-masque").hidden = p !== "masque";
+  render();
+}
+$("tab-vless").addEventListener("click", function () { select("vless"); });
+$("tab-masque").addEventListener("click", function () { select("masque"); });
+document.querySelectorAll("input").forEach(function (el) {
+  el.addEventListener("input", render);
+});
+$("copy").addEventListener("click", function () {
+  var text = $("cmd").textContent;
+  function done() { $("copied").hidden = false; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, done);
+  } else {
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand("copy"); } catch (e) {}
+    ta.remove(); done();
+  }
+});
+render();
+</script>
+</body>
+</html>
