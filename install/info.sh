@@ -9,6 +9,8 @@
 # 带统一短码：| env CODE=tf-a1b2c3 sh   # 打印本机全部协议节点信息（参数形式也可）
 # 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2；CODE=all 同全部
 # 节点信息含密码/密钥，只存在本机 /etc/tunnel-forge/（0600），别外发。
+# 老节点（旧版脚本装的）无存档时会自动从现有配置读回参数补档并生成统一短码；
+# 公网 IP/映射端口配置里没有，补档里用 <server-ip> 占位、端口为内部端口，需手动替换。
 set -u
 
 BASE_DIR="${TF_BASE_DIR:-/etc/tunnel-forge}"
@@ -49,6 +51,253 @@ if [ -f "$CODE_FILE" ]; then
   esac
 fi
 
+# ---------- 老节点自动补档 ----------
+# 旧版脚本装的节点没有存档/短码：检测本机已装协议，从其现有配置读回
+# 参数重建节点信息存档并生成统一短码。读不到的字段标注「未记录」，
+# 公网 IP/映射端口配置里没有，用 <server-ip> 占位并注明需手动替换。
+VOLTO_DIR="${TF_VOLTO_DIR:-/etc/volto}"
+VLESS_DIR="${TF_VLESS_DIR:-/opt/vless-xhttp}"
+TT_DIR="${TF_TT_DIR:-/opt/trusttunnel-xhttp}"
+HY2_DIR="${TF_HY2_DIR:-/opt/hysteria2-forge}"
+UNREC="<未记录>"
+
+toml_str() { # toml_str <文件> <键>：取第一个 key = "value"
+  sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1
+}
+json_str() { # json_str <文件> <键>：取第一个 "key": "value"
+  sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1
+}
+cert_fp() { # cert_fp <cert.pem>：SHA256 指纹（冒号分隔大写），失败为空
+  if command -v openssl >/dev/null 2>&1 && [ -f "$1" ]; then
+    openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null | sed 's/^[^=]*=//'
+  fi
+}
+cert_san() { # cert_san <cert.pem>：证书 SAN 第一个 DNS 名，失败为空
+  if command -v openssl >/dev/null 2>&1 && [ -f "$1" ]; then
+    openssl x509 -in "$1" -noout -ext subjectAltName 2>/dev/null \
+      | tr ',' '\n' | sed -n 's/.*DNS:\([^[:space:]]*\).*/\1/p' | head -n 1
+  fi
+}
+ensure_code() { # 无统一短码则生成（与安装脚本同一格式）
+  [ -n "$MACHINE_CODE" ] && return 0
+  mkdir -p "$NODES_DIR" 2>/dev/null || return 1
+  chmod 700 "$BASE_DIR" "$NODES_DIR" 2>/dev/null || true
+  SUFFIX=$(tr -dc 'a-z0-9' < /dev/urandom 2>/dev/null | head -c 6)
+  [ "${#SUFFIX}" -eq 6 ] || SUFFIX=$(printf '%06x' "$(od -An -tu4 -N4 /dev/urandom 2>/dev/null | tr -d ' ')" | cut -c1-6)
+  [ -n "$SUFFIX" ] || return 1
+  MACHINE_CODE="tf-$SUFFIX"
+  TMPF="$BASE_DIR/.code.tmp"
+  if ( umask 077; printf '%s\n' "$MACHINE_CODE" > "$TMPF" ) 2>/dev/null \
+     && chmod 600 "$TMPF" && mv "$TMPF" "$CODE_FILE"; then
+    return 0
+  fi
+  rm -f "$TMPF" 2>/dev/null || true
+  MACHINE_CODE=""
+  return 1
+}
+save_backfill() { # save_backfill <协议> <临时文件>
+  ensure_code || return 1
+  mkdir -p "$NODES_DIR" 2>/dev/null || return 1
+  chmod 700 "$BASE_DIR" "$NODES_DIR" 2>/dev/null || true
+  TMPF="$NODES_DIR/.$1.tmp"
+  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$MACHINE_CODE"; cat "$2"; } > "$TMPF" ) 2>/dev/null \
+     && chmod 600 "$TMPF" && mv "$TMPF" "$NODES_DIR/$1.txt"; then
+    echo "已为老节点 $(label "$1") 自动补档（从现有配置读回，统一短码: $MACHINE_CODE）。"
+    return 0
+  fi
+  rm -f "$TMPF" 2>/dev/null || true
+  return 1
+}
+backfill_note() {
+  echo "NOTE 本条为老节点自动补档：公网 IP 与商家映射端口配置里没有，"
+  echo "NOTE <server-ip> 与端口请按商家面板实际映射手动替换；标 $UNREC 的字段未能从配置读回。"
+}
+
+backfill_masque() {
+  CFG="$VOLTO_DIR/config.toml"
+  [ -f "$CFG" ] || return 1
+  LISTEN=$(toml_str "$CFG" listen)
+  PORT=$(echo "$LISTEN" | sed 's/.*://')
+  case "$PORT" in ''|*[!0-9]*) PORT="$UNREC" ;; esac
+  USERNAME=$(sed -n 's/.*username[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CFG" | head -n 1)
+  PASSWORD=$(sed -n 's/.*password[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CFG" | head -n 1)
+  CERT=$(toml_str "$CFG" cert); [ -n "$CERT" ] || CERT="$VOLTO_DIR/cert.pem"
+  FP=$(cert_fp "$CERT"); [ -n "$FP" ] || FP="$UNREC"
+  SNI=$(cert_san "$CERT"); [ -n "$SNI" ] || SNI="$UNREC"
+  [ -n "$USERNAME" ] || USERNAME="$UNREC"
+  [ -n "$PASSWORD" ] || PASSWORD="$UNREC"
+  SB_PIN=""
+  if command -v openssl >/dev/null 2>&1 && [ -f "$CERT" ]; then
+    SB_PIN=$(openssl x509 -in "$CERT" -outform der 2>/dev/null \
+      | openssl dgst -sha256 -binary 2>/dev/null | openssl base64 -A 2>/dev/null)
+  fi
+  [ -n "$SB_PIN" ] || SB_PIN="$UNREC"
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（Surge / sing-box，老节点补档）================"
+    echo "-- Surge --"
+    echo "MASQUE-01 = masque, <server-ip>, $PORT, sni=$SNI, server-cert-fingerprint-sha256=$FP, username=$USERNAME, password=$PASSWORD"
+    echo ""
+    echo "-- sing-box outbound JSON（未真机实测）--"
+    cat <<EOF
+{
+  "type": "http",
+  "tag": "MASQUE-01",
+  "server": "<server-ip>",
+  "server_port": $PORT,
+  "username": "$USERNAME",
+  "password": "$PASSWORD",
+  "tls": {
+    "enabled": true,
+    "server_name": "$SNI",
+    "certificate_sha256": ["$SB_PIN"]
+  }
+}
+EOF
+    backfill_note
+  } > "$TMP"
+  save_backfill masque "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
+backfill_vless() {
+  CFG="$VLESS_DIR/config.json"
+  [ -f "$CFG" ] || return 1
+  UUID=$(json_str "$CFG" id)
+  XPATH=$(json_str "$CFG" path)
+  DOMAIN=$(json_str "$CFG" host)
+  FLOW=$(json_str "$CFG" flow); [ -n "$FLOW" ] || FLOW="xtls-rprx-vision"
+  IPORT=$(sed -n 's/.*"port"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$CFG" | head -n 1)
+  ENCRYPTION=""
+  if [ -f "$VLESS_DIR/vlessenc.txt" ]; then
+    ENCRYPTION=$(grep '"encryption"' "$VLESS_DIR/vlessenc.txt" 2>/dev/null | sed -n '2p' | sed 's/.*: *"//;s/".*//')
+  fi
+  [ -n "$UUID" ] || UUID="$UNREC"
+  [ -n "$XPATH" ] || XPATH="$UNREC"
+  [ -n "$DOMAIN" ] || DOMAIN="$UNREC"
+  [ -n "$ENCRYPTION" ] || ENCRYPTION="$UNREC"
+  [ -n "$IPORT" ] || IPORT="$UNREC"
+  PATH_ENC=$(printf '%s' "$XPATH" | sed 's|/|%2F|g')
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（老节点补档）================"
+    echo "节点名: VLESS-XHTTP（原节点名未记录，可自改）"
+    echo "UUID: $UUID"
+    echo "XHTTP 路径: $XPATH"
+    echo "隧道域名: $DOMAIN"
+    echo "内部端口: $IPORT（Cloudflare Public Hostname 应指向 http://127.0.0.1:$IPORT）"
+    echo ""
+    echo "-- Surge --"
+    echo "VLESS-XHTTP = vless, $DOMAIN, 443, username=$UUID, flow=$FLOW, encryption=$ENCRYPTION, xhttp=true, xhttp-path=$XPATH, sni=$DOMAIN, xhttp-host=$DOMAIN, tls=true, client-fingerprint=chromium-155"
+    echo ""
+    echo "-- 分享链接 vless://（实验性）--"
+    echo "vless://$UUID@$DOMAIN:443?encryption=$ENCRYPTION&flow=$FLOW&security=tls&sni=$DOMAIN&type=xhttp&host=$DOMAIN&path=$PATH_ENC&mode=packet-up#VLESS-XHTTP"
+    echo "NOTE 本条为老节点自动补档：域名取自配置 xhttpSettings.host，"
+    echo "NOTE 若与 Cloudflare 后台隧道域名不一致，以后台为准手动替换；标 $UNREC 的字段未能读回。"
+  } > "$TMP"
+  save_backfill vless "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
+backfill_trusttunnel() {
+  [ -f "$TT_DIR/vpn.toml" ] || return 1
+  LISTEN=$(toml_str "$TT_DIR/vpn.toml" listen_address)
+  PORT=$(echo "$LISTEN" | sed 's/.*://')
+  case "$PORT" in ''|*[!0-9]*) PORT="$UNREC" ;; esac
+  USERNAME=$(toml_str "$TT_DIR/credentials.toml" username)
+  PASSWORD=$(toml_str "$TT_DIR/credentials.toml" password)
+  SNI=$(toml_str "$TT_DIR/hosts.toml" hostname)
+  CERT=$(toml_str "$TT_DIR/hosts.toml" cert_chain_path)
+  case "$CERT" in
+    /*) ;;
+    '') CERT="$TT_DIR/certs/cert.pem" ;;
+    *) CERT="$TT_DIR/$CERT" ;;
+  esac
+  FP=$(cert_fp "$CERT"); [ -n "$FP" ] || FP="$UNREC"
+  [ -n "$USERNAME" ] || USERNAME="$UNREC"
+  [ -n "$PASSWORD" ] || PASSWORD="$UNREC"
+  [ -n "$SNI" ] || SNI="$UNREC"
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（TrustTunnel，老节点补档）================"
+    echo "-- Surge --"
+    echo "TT-01 = trust-tunnel, <server-ip>, $PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP"
+    echo "-- Surge 可选（HTTP/3，UDP 网络好时用）--"
+    echo "TT-01-h3 = trust-tunnel, <server-ip>, $PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, h3=true"
+    echo "NOTE tt:// 深链手动导出：cd $TT_DIR && ./trusttunnel_endpoint vpn.toml hosts.toml -c $USERNAME -a <公网IP或域名>:<公网端口>"
+    backfill_note
+  } > "$TMP"
+  save_backfill trusttunnel "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
+backfill_hysteria2() {
+  CFG="$HY2_DIR/config.yaml"
+  [ -f "$CFG" ] || return 1
+  LISTEN=$(sed -n 's/^listen:[[:space:]]*//p' "$CFG" | head -n 1 | tr -d '"'"'"' ')
+  PORTSPEC=$(echo "$LISTEN" | sed 's/.*://')
+  PASSWORD=$(awk '/^auth:/{f=1} f && /^[[:space:]]*password:/{sub(/^[[:space:]]*password:[[:space:]]*/,""); print; exit}' "$CFG")
+  OBFS_PW=$(awk '/^obfs:/{f=1} f && /^[[:space:]]*password:/{sub(/^[[:space:]]*password:[[:space:]]*/,""); print; exit}' "$CFG")
+  CERT=$(sed -n 's/^[[:space:]]*cert:[[:space:]]*//p' "$CFG" | head -n 1 | tr -d '"'"'"'')
+  case "$CERT" in
+    /*) ;;
+    '') CERT="$HY2_DIR/certs/cert.pem" ;;
+    *) CERT="$HY2_DIR/$CERT" ;;
+  esac
+  FP=$(cert_fp "$CERT"); [ -n "$FP" ] || FP="$UNREC"
+  FP_HEX=$(echo "$FP" | tr -d ':' | tr 'A-F' 'a-f')
+  SNI=$(cert_san "$CERT"); [ -n "$SNI" ] || SNI="$UNREC"
+  [ -n "$PASSWORD" ] || PASSWORD="$UNREC"
+  OBFS_SURGE=""; OBFS_LINK=""
+  if [ -n "$OBFS_PW" ]; then
+    OBFS_SURGE=", salamander-password=$OBFS_PW"
+    OBFS_LINK="&obfs=salamander&obfs-password=$OBFS_PW"
+  fi
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（Hysteria2，老节点补档）================"
+    echo "-- Surge --"
+    case "$PORTSPEC" in
+      *-*)
+        PSTART=$(echo "$PORTSPEC" | cut -d- -f1)
+        echo "HY2-01 = hysteria2, <server-ip>, $PSTART, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, port-hopping=\"$PORTSPEC\", port-hopping-interval=30$OBFS_SURGE"
+        echo "NOTE 配置为端口跳跃段 $PORTSPEC（内部段）；公网段未记录，需整段 UDP 映射且与内部段对应。"
+        echo ""
+        echo "-- hysteria2:// 分享链接（未真机实测）--"
+        echo "hysteria2://$PASSWORD@<server-ip>:$PSTART/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI&mport=$PORTSPEC&mportHopInt=30$OBFS_LINK#HY2-01"
+        ;;
+      ''|*[!0-9]*)
+        echo "HY2-01 = hysteria2, <server-ip>, $UNREC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
+        ;;
+      *)
+        echo "HY2-01 = hysteria2, <server-ip>, $PORTSPEC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
+        echo ""
+        echo "-- hysteria2:// 分享链接（未真机实测）--"
+        echo "hysteria2://$PASSWORD@<server-ip>:$PORTSPEC/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI$OBFS_LINK#HY2-01"
+        ;;
+    esac
+    backfill_note
+  } > "$TMP"
+  save_backfill hysteria2 "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
+# 已装但无存档的协议逐个补档（有存档的不动）
+[ -f "$NODES_DIR/masque.txt" ] || backfill_masque || true
+[ -f "$NODES_DIR/vless.txt" ] || backfill_vless || true
+[ -f "$NODES_DIR/trusttunnel.txt" ] || backfill_trusttunnel || true
+[ -f "$NODES_DIR/hysteria2.txt" ] || backfill_hysteria2 || true
+# ---------- 补档结束 ----------
+
+
 PROTOS=""
 for p in masque vless trusttunnel hysteria2; do
   [ -f "$NODES_DIR/$p.txt" ] && PROTOS="$PROTOS $p"
@@ -57,7 +306,7 @@ PROTOS=$(echo $PROTOS)
 
 if [ -z "$PROTOS" ]; then
   echo "本机没有已保存的 tunnel-forge 节点信息（$NODES_DIR 为空）。"
-  echo "说明：只有用新版安装脚本装的节点才会自动存档；老节点可从客户端配置里找回。"
+  echo "说明：本机未检测到 tunnel-forge 已装协议（老节点会自动补档，检测不到说明没装或已卸载）。"
   exit 0
 fi
 
