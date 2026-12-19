@@ -4,9 +4,10 @@
 > Pick a protocol on the generator page, fill a few parameters, paste the
 > generated command into your VPS terminal, and it installs MASQUE
 > (volto, HTTP/3, Surge), VLESS + XHTTP behind a Cloudflare Tunnel
-> (all major clients), or TrustTunnel (AdGuard, Surge / official app). Pinned versions with checksum verification, isolated
+> (all major clients), TrustTunnel (AdGuard, Surge / official app), or
+> Hysteria2 (QUIC/UDP, optional 30-second port hopping). Pinned versions with checksum verification, isolated
 > directories/services, secrets never embedded in the command — the tunnel
-> token is prompted hidden at runtime, the MASQUE / TrustTunnel passwords are generated
+> token is prompted hidden at runtime, the MASQUE / TrustTunnel / Hysteria2 passwords are generated
 > server-side.
 
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
@@ -17,7 +18,7 @@
 
 ## 快速开始
 
-打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈在 UDP 栏，VLESS + XHTTP 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
+打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2 在 UDP 栏，VLESS + XHTTP 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
 
 ```bash
 # VLESS + XHTTP（经 Cloudflare Tunnel；token 运行时隐藏输入）
@@ -34,6 +35,13 @@
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh) \
   | env NODE_NAME='TT-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
+
+# Hysteria2（UDP/QUIC，Surge 优先；密码服务器自动生成。默认单端口）
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/hysteria2.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/hysteria2.sh) \
+  | env NODE_NAME='HY2-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
+# 端口跳跃版（每 30 秒换端口；需整段 UDP 直达，NAT 单映射机器不能用）：
+#   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
 ```
 
 命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget。装完终端直接打印客户端配置，导入测速即可。
@@ -48,7 +56,7 @@
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
 # 可选：跳过菜单指定协议，把末尾 | sh 改成 | env PROTOCOL=masque sh
-# （PROTOCOL=masque / vless / trusttunnel / all）
+# （PROTOCOL=masque / vless / trusttunnel / hysteria2 / all）
 ```
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
@@ -56,7 +64,9 @@
 删 `/opt/vless-xhttp`（含 Xray、cloudflared、配置与 token）及日志；
 TrustTunnel 停并禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhttp`
 （含 endpoint、配置、证书）及日志、trusttunnel 用户/组
-（官方默认 `/opt/trusttunnel` 实例不动）。
+（官方默认 `/opt/trusttunnel` 实例不动）；Hysteria2 停并禁用
+`hysteria2-forge` 服务，删 `/opt/hysteria2-forge`（含程序、配置、证书）
+及日志、hysteria2 用户/组（官方默认 `/etc/hysteria` 不动）。
 systemd 与 OpenRC 都适配，不存在的跳过，最后打印残留检查。
 
 不删什么：其他实例（如自己另装的 `/root/agsbx`）一律不动；
@@ -69,6 +79,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 |---|---|---|---|
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
+| Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；v2rayN / Clash / sing-box 输出未真机实测；尚未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
 | TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
@@ -80,13 +91,13 @@ MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 | v2rayN / Xray `masque` | ❌ | 那是 CONNECT-IP（给 WARP 用），与本服务不同协议，填了也连不上 |
 | Clash/Mihomo | 未验证 | 不承诺能连 |
 
-服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持。
+服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，四个协议都支持。Hysteria2 官方二进制为静态链接 Go 程序。
 TrustTunnel 官方预编译包为静态链接（static-pie），已在 arm64 Alpine 容器真机实测连通；
 独立目录 `/opt/trusttunnel-xhttp`、服务名 `trusttunnel-xhttp`，不碰官方默认实例。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
 （官方静态二进制 + 自签证书 + OpenRC 服务）。
 
-三个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
+四个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
 或已有实例就停下报错、绝不擅自换端口、下载固定版本并校验 SHA256
 （volto 安装器自带 release 签名校验）。
 
@@ -124,18 +135,32 @@ TrustTunnel（`install/trusttunnel.sh`）：
 | `NODE_NAME` | 否 | 节点名 |
 | `SNI` | 否（trusttunnel.internal） | 自签证书的 SNI/主机名 |
 
+Hysteria2（`install/hysteria2.sh`）：
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `PUBLIC_PORT` | 否（443） | 单端口模式客户端连的 UDP 公网端口；NAT 填映射外侧端口 |
+| `INTERNAL_PORT` | 否（同公网） | 服务端监听的 UDP 内部端口；NAT 填映射内侧端口 |
+| `PORT_HOPPING` | 否（0） | 填 `1` 开端口跳跃（每 30 秒换端口） |
+| `PUBLIC_PORT_RANGE` | 跳跃时是 | 公网 UDP 端口段，如 `20000-30000`；需整段直达，NAT 单映射不能用 |
+| `INTERNAL_PORT_RANGE` | 否（同公网段） | 服务端监听端口段，与公网段等长；需系统有 nftables/iptables |
+| `HOP_INTERVAL` | 否（30） | 跳跃间隔秒数，官方下限 5 |
+| `OBFS` | 否 | 填 `salamander` 开混淆（密码自动生成）；默认不开 |
+| `SERVER_HOST` | 否 | 公网 IP/域名；NAT 机器建议填 |
+| `NODE_NAME` / `SNI` | 否 | 节点名 / 自签证书 SNI（默认 hysteria.internal） |
+
 ## 安全说明
 
 - **秘密不进命令**：Tunnel token 运行时隐藏输入（不显示、不进 shell 历史），
-  MASQUE / TrustTunnel 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
+  MASQUE / TrustTunnel / Hysteria2 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
 - **`curl | sh` 的信任**：命令从本仓库 main 分支拉脚本，等于信任仓库当前内容。
   不放心就先看脚本源码（生成器页面有链接），或下载到文件审完再跑；
   脚本下载的程序固定版本并校验 SHA256（volto 另有 release 签名校验）。
-- **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel 密码和证书指纹，
+- **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel / Hysteria2 密码和证书指纹，
   别发公开群；证书指纹是信任锚，不要用 `skip-cert-verify` 代替。
 - **撤销**：用卸载脚本删掉服务与目录（VLESS：`/opt/vless-xhttp`；
   MASQUE：`/etc/volto` 与 volto 服务；TrustTunnel：`/opt/trusttunnel-xhttp`
-  与 trusttunnel-xhttp 服务），并在 Cloudflare 后台删除 Tunnel。
+  与 trusttunnel-xhttp 服务；Hysteria2：`/opt/hysteria2-forge` 与 hysteria2-forge 服务），并在 Cloudflare 后台删除 Tunnel。
 
 ## 已知限制
 
@@ -146,6 +171,10 @@ TrustTunnel（`install/trusttunnel.sh`）：
 - VLESS 的分享链接 / Clash / sing-box 输出为实验性：xhttp transport 与
   VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异，
   Surge 行经实测。
+- Hysteria2 尚未真机实测。端口跳跃需要整段 UDP 端口直达服务器
+  （独立 IP 放行整段；NAT 小鸡通常只有单个映射，只能单端口），且服务端
+  端口段监听需要 nftables/iptables 与相应权限，LXC 容器可能被拒；
+  单端口模式无此限制。v2rayN / Clash / sing-box 输出未真机实测。
 - TrustTunnel 已真机实测连通（arm64 Alpine 容器，生成器安装）。
   Surge 的 TrustTunnel 不支持 UDP 转发（默认行走 HTTP/2/TCP；可选行 h3=true 只是隧道本身走 HTTP/3，UDP 网络好时用）。
 
@@ -153,7 +182,7 @@ TrustTunnel（`install/trusttunnel.sh`）：
 
 本项目是通用的服务器部署工具，请仅在你拥有或获授权管理的服务器上使用，
 并遵守所在地区法律法规与服务商条款。使用者自行承担使用后果。
-与 Surge、Cloudflare、Xray、volto、TrustTunnel 等上游项目无隶属关系。
+与 Surge、Cloudflare、Xray、volto、TrustTunnel、Hysteria 等上游项目无隶属关系。
 
 ## 许可证
 

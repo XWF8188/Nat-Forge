@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tunnel-forge — 一行命令装节点</title>
-<meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP / TrustTunnel 节点。全平台客户端，敏感 token 不进命令。">
+<meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP / TrustTunnel / Hysteria2 节点。全平台客户端，敏感 token 不进命令。">
 <style>
   :root{--bg:#fbfdfc;--surface:#fff;--header:#eff8f2;--ink:#17352a;--muted:#557065;
     --accent:#08634d;--accent-dark:#064e3c;--border:#d7e8de;--code-bg:#0e2a21;--code-ink:#d9f2e4}
@@ -49,9 +49,9 @@
   form{margin-top:.95rem}
   .field{margin:0 0 .8rem;min-width:0}
   label{display:block;font-weight:600;color:var(--accent-dark);margin:0 0 .22rem}
-  input{width:100%;padding:.52rem .65rem;border:1px solid var(--border);border-radius:.5rem;
+  input,select{width:100%;padding:.52rem .65rem;border:1px solid var(--border);border-radius:.5rem;
     font:inherit;background:var(--surface);color:var(--ink)}
-  input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
   .hint{color:var(--muted);font-size:.85rem;line-height:1.45;margin:.22rem 0 0}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:.85rem}
   pre{background:var(--code-bg);color:var(--code-ink);border-radius:.75rem;margin:.55rem 0;
@@ -204,6 +204,45 @@
       <input id="t-host" placeholder="留空则配置行里用占位符">
       <p class="hint">填了会一并导出官方 tt:// 深链；NAT 机器建议填商家面板给的公网 IP。</p></div>
   </form>
+  <form id="form-hysteria2" autocomplete="off" hidden>
+    <div class="row">
+      <div class="field"><label for="h-name">节点名称</label>
+        <input id="h-name" value="HY2-01"><p class="hint">Surge 里显示的策略名；密码服务器自动生成。</p></div>
+      <div class="field"><label for="h-mode">端口模式</label>
+        <select id="h-mode">
+          <option value="single" selected>单端口（默认，NAT 小鸡用这个）</option>
+          <option value="hop">端口跳跃（每 30 秒换端口，需整段 UDP）</option>
+        </select>
+        <p class="hint">跳跃需要一整段 UDP 端口直达服务器；NAT 小鸡通常只有单个映射，只能单端口。</p></div>
+    </div>
+    <div class="row" id="h-single-row">
+      <div class="field"><label for="h-public">UDP 公网端口</label>
+        <input id="h-public" type="number" value="443" min="1" max="65535">
+        <p class="hint">客户端连的端口。NAT 小鸡填商家面板映射的<strong>外侧</strong> UDP 端口。</p></div>
+      <div class="field"><label for="h-internal">UDP 内部端口</label>
+        <input id="h-internal" type="number" value="443" min="1" max="65535">
+        <p class="hint">服务端监听端口。无 NAT 与公网相同；NAT 填映射的内侧端口。</p></div>
+    </div>
+    <div class="row" id="h-hop-row" hidden>
+      <div class="field"><label for="h-public-range">UDP 公网端口段</label>
+        <input id="h-public-range" value="20000-30000">
+        <p class="hint">客户端每 30 秒在段内换端口。独立 IP 需在防火墙放行整段 UDP。</p></div>
+      <div class="field"><label for="h-internal-range">UDP 内部端口段</label>
+        <input id="h-internal-range" value="20000-30000">
+        <p class="hint">服务端监听的端口段，与公网段等长；无 NAT 时两者相同。需系统有 nftables/iptables。</p></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="h-host">服务器公网 IP / 域名（可选）</label>
+        <input id="h-host" placeholder="留空则配置行里用占位符">
+        <p class="hint">NAT 机器建议填商家面板给的公网 IP。</p></div>
+      <div class="field"><label for="h-obfs">混淆 obfs（可选）</label>
+        <select id="h-obfs">
+          <option value="" selected>不开（默认，兼容性最好）</option>
+          <option value="salamander">salamander（QUIC 被封时用）</option>
+        </select>
+        <p class="hint">开了就不再是标准 HTTP/3 形态；密码自动生成并带进客户端配置。</p></div>
+    </div>
+  </form>
   </div>
   <aside class="generator-side" aria-label="生成的命令与卸载">
     <div class="side-card command-card">
@@ -231,7 +270,7 @@
         <span class="muted" id="copied-uninstall" hidden>已复制，去 VPS 终端粘贴回车，按菜单选择。</span>
       </div>
       <p class="hint">想跳过菜单直接指定协议（可选）：把命令末尾的 <code>| sh</code> 改成
-        <code>| env PROTOCOL=masque sh</code>（可选 <code>vless</code> / <code>trusttunnel</code> / <code>all</code>）。</p>
+        <code>| env PROTOCOL=masque sh</code>（可选 <code>vless</code> / <code>trusttunnel</code> / <code>hysteria2</code> / <code>all</code>）。</p>
     </div>
   </aside>
   </div>
@@ -254,11 +293,12 @@
     <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
     <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
+    <tr><td>Hysteria2</td><td>Surge（hysteria2 策略，支持端口跳跃每 30 秒换端口）；v2rayN / Clash / sing-box 输出未真机实测；尚未真机实测</td><td>Surge 配置行（含证书指纹，跳跃模式带 port-hopping）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测）</td></tr>
     <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；✅ 真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
   </table>
   </div>
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
-    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持（TrustTunnel 官方包为静态链接，已在 arm64 Alpine 容器真机实测）。
+    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，四个协议都支持（TrustTunnel / Hysteria2 官方包为静态链接；TrustTunnel 已在 arm64 Alpine 容器真机实测，Hysteria2 尚未真机实测）。
     详细步骤见
     <a href="https://github.com/XWF8188/tunnel-forge/blob/main/docs/guide.md">新手教程</a>。</p>
 </section>
@@ -284,6 +324,8 @@ var PROTOCOLS = [
     desc: "volto · HTTP/3 · Surge 真机实测 / sing-box 输出未真机实测", script: "masque.sh" },
   { id: "trusttunnel", group: "udp", transport: "TCP+UDP 双栈", dual: true, name: "TrustTunnel",
     desc: "AdGuard · 同端口双栈 · Surge / 官方 App · 真机实测", script: "trusttunnel.sh" },
+  { id: "hysteria2", group: "udp", transport: "UDP", name: "Hysteria2",
+    desc: "QUIC · 可选端口跳跃 30 秒 · Surge 优先 · 未真机实测", script: "hysteria2.sh" },
   { id: "vless", group: "tcp", transport: "TCP", name: "VLESS + XHTTP",
     desc: "经 Cloudflare Tunnel · 全平台客户端", script: "vless-xhttp.sh" }
 ];
@@ -340,6 +382,25 @@ function render() {
       INTERNAL_PORT: val("v-port") || "10000",
       XHTTP_PATH: val("v-path"),
       CLIENT_UUID: val("v-uuid")
+    });
+  } else if (proto === "hysteria2") {
+    var hop = val("h-mode") === "hop";
+    $("h-single-row").hidden = hop;
+    $("h-hop-row").hidden = !hop;
+    cmd = buildCommand(script, hop ? {
+      NODE_NAME: val("h-name") || "HY2-01",
+      PORT_HOPPING: "1",
+      PUBLIC_PORT_RANGE: val("h-public-range") || "20000-30000",
+      INTERNAL_PORT_RANGE: val("h-internal-range") || val("h-public-range") || "20000-30000",
+      HOP_INTERVAL: "30",
+      SERVER_HOST: val("h-host"),
+      OBFS: val("h-obfs")
+    } : {
+      NODE_NAME: val("h-name") || "HY2-01",
+      PUBLIC_PORT: val("h-public") || "443",
+      INTERNAL_PORT: val("h-internal") || val("h-public") || "443",
+      SERVER_HOST: val("h-host"),
+      OBFS: val("h-obfs")
     });
   } else if (proto === "trusttunnel") {
     cmd = buildCommand(script, {
@@ -415,7 +476,7 @@ function renderProtocolTabs() {
   });
 }
 renderProtocolTabs();
-document.querySelectorAll("input").forEach(function (el) {
+document.querySelectorAll("input, select").forEach(function (el) {
   el.addEventListener("input", render);
 });
 $("copy").addEventListener("click", function () {

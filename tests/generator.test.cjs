@@ -45,7 +45,7 @@ assert.strictEqual(
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
 );
 // 指定协议非交互：四档都走 uninstall.sh + PROTOCOL
-for (const p of ["masque", "vless", "trusttunnel", "all"]) {
+for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
@@ -70,6 +70,18 @@ assert.strictEqual(
     " SERVER_HOST='203.0.113.10' sh"
 );
 
+// Hysteria2 命令拼接：单端口与端口跳跃（30 秒）
+cmd = buildCommand("hysteria2.sh", {
+  NODE_NAME: "HY2-01", PUBLIC_PORT: "443", INTERNAL_PORT: "443", SERVER_HOST: "203.0.113.10",
+});
+assert(cmd.includes("install/hysteria2.sh") && cmd.includes("PUBLIC_PORT='443'"), "hy2 单端口拼接不对: " + cmd);
+cmd = buildCommand("hysteria2.sh", {
+  NODE_NAME: "HY2-01", PORT_HOPPING: "1",
+  PUBLIC_PORT_RANGE: "20000-30000", INTERNAL_PORT_RANGE: "20000-30000", HOP_INTERVAL: "30",
+});
+assert(cmd.includes("PORT_HOPPING='1'") && cmd.includes("PUBLIC_PORT_RANGE='20000-30000'") &&
+  cmd.includes("HOP_INTERVAL='30'"), "hy2 跳跃拼接不对: " + cmd);
+
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");
 
@@ -89,6 +101,8 @@ assert.strictEqual(byId.vless.group, "tcp");
 // TrustTunnel 双栈只放一处（UDP 组）并标注双栈
 assert.strictEqual(byId.trusttunnel.group, "udp");
 assert(byId.trusttunnel.transport.includes("双栈") && byId.trusttunnel.dual);
+assert.strictEqual(byId.hysteria2.group, "udp");
+assert.strictEqual(byId.hysteria2.script, "hysteria2.sh");
 
 // 自适应布局钩子：桌面左右分栏 + 右侧 sticky，协议卡自动换行，手机两列紧凑卡
 for (const hook of [
