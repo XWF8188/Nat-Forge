@@ -6,8 +6,8 @@ const assert = require("assert");
 const html = fs.readFileSync(path.join(__dirname, "..", "site", "index.html"), "utf8");
 const m = html.match(/\/\* === generator-logic-start[\s\S]*?=== generator-logic-end === \*\//);
 assert(m, "index.html 里找不到 generator-logic 段");
-const { buildCommand, buildUninstallCommand, shellQuote, randomUuid } = new Function(
-  m[0] + "\nreturn { buildCommand, buildUninstallCommand, shellQuote, randomUuid };"
+const { buildCommand, buildUninstallCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS } = new Function(
+  m[0] + "\nreturn { buildCommand, buildUninstallCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS };"
 )();
 
 // 基本拼接
@@ -72,5 +72,22 @@ assert.strictEqual(
 
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");
+
+// 传输层分区：UDP / TCP 两组，每协议只出现一次且 group 合法
+assert.deepStrictEqual(PROTOCOL_GROUPS.map((g) => g.id), ["udp", "tcp"]);
+const groupIds = new Set(PROTOCOL_GROUPS.map((g) => g.id));
+const seen = new Set();
+for (const pr of PROTOCOLS) {
+  assert(groupIds.has(pr.group), pr.id + " 的 group 不在分区表里");
+  assert(!seen.has(pr.id), pr.id + " 重复出现");
+  seen.add(pr.id);
+  assert(pr.script.endsWith(".sh") && pr.name && pr.transport, pr.id + " 数据不完整");
+}
+const byId = Object.fromEntries(PROTOCOLS.map((pr) => [pr.id, pr]));
+assert.strictEqual(byId.masque.group, "udp");
+assert.strictEqual(byId.vless.group, "tcp");
+// TrustTunnel 双栈只放一处（UDP 组）并标注双栈
+assert.strictEqual(byId.trusttunnel.group, "udp");
+assert(byId.trusttunnel.transport.includes("双栈") && byId.trusttunnel.dual);
 
 console.log("generator tests PASS");

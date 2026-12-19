@@ -6,7 +6,7 @@
 ## 这是什么，适合谁
 
 - 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
-- 三种协议选一：
+- 三种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏）：
   - **VLESS + XHTTP**：经 Cloudflare Tunnel 对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。

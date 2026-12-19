@@ -21,11 +21,18 @@
   section{margin:0 0 2.4rem}
   h2{font-size:1.35rem;color:var(--accent-dark);border-bottom:2px solid var(--border);
     padding-bottom:.4rem;margin:0 0 1rem}
-  .tabs{display:flex;gap:.6rem;margin:0 0 1.1rem;flex-wrap:wrap}
-  .tab{flex:1;min-width:10rem;padding:.8rem 1rem;border:2px solid var(--border);
+  .proto-groups{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem;margin:0 0 1.1rem}
+  .proto-group h3{margin:0 0 .25rem;font-size:1.05rem;color:var(--accent-dark)}
+  .group-hint{color:var(--muted);font-size:.88rem;margin:0 0 .7rem}
+  .tabs{display:flex;flex-direction:column;gap:.6rem}
+  .tab{width:100%;padding:.8rem 1rem;border:2px solid var(--border);
     border-radius:.75rem;background:var(--surface);cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
-  .tab strong{display:block;font-size:1.05rem;color:var(--accent-dark)}
-  .tab span{color:var(--muted);font-size:.9rem}
+  .tab-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+  .tab strong{font-size:1.05rem;color:var(--accent-dark)}
+  .badge{flex:none;font-size:.75rem;font-weight:600;color:var(--accent);
+    border:1px solid var(--accent);border-radius:999px;padding:.05rem .55rem}
+  .badge.dual{background:var(--accent);color:#fff}
+  .tab .desc{display:block;color:var(--muted);font-size:.9rem;margin-top:.2rem}
   .tab[aria-selected="true"]{border-color:var(--accent);background:var(--header)}
   .field{margin:0 0 1rem}
   label{display:block;font-weight:600;color:var(--accent-dark);margin:0 0 .3rem}
@@ -34,7 +41,7 @@
   input:focus{outline:2px solid var(--accent);outline-offset:1px}
   .hint{color:var(--muted);font-size:.9rem;margin:.3rem 0 0}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
-  @media (max-width:640px){.row{grid-template-columns:1fr}header h1{font-size:1.65rem}}
+  @media (max-width:640px){.row{grid-template-columns:1fr}.proto-groups{grid-template-columns:1fr}header h1{font-size:1.65rem}}
   pre{background:var(--code-bg);color:var(--code-ink);border-radius:.75rem;
     padding:1rem 1.1rem;overflow-x:auto;font-size:.9rem;line-height:1.55;white-space:pre-wrap;word-break:break-all}
   code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -78,17 +85,8 @@
 
 <section>
   <h2>命令生成器</h2>
-  <div class="tabs" role="tablist">
-    <button class="tab" id="tab-vless" role="tab" aria-selected="true">
-      <strong>VLESS + XHTTP</strong><span>经 Cloudflare Tunnel · 全平台客户端</span>
-    </button>
-    <button class="tab" id="tab-masque" role="tab" aria-selected="false">
-      <strong>MASQUE</strong><span>volto · HTTP/3 UDP · Surge 真机实测 / sing-box 输出未真机实测</span>
-    </button>
-    <button class="tab" id="tab-trusttunnel" role="tab" aria-selected="false">
-      <strong>TrustTunnel</strong><span>AdGuard · TCP+UDP 同端口 · Surge / 官方 App · 真机实测</span>
-    </button>
-  </div>
+  <!-- 协议卡由下方 PROTOCOL_GROUPS / PROTOCOLS 数据渲染，按传输层分 UDP / TCP 两组 -->
+  <div class="proto-groups" id="proto-groups"></div>
 
   <form id="form-vless" autocomplete="off">
     <div class="row">
@@ -202,6 +200,22 @@
 "use strict";
 /* === generator-logic-start（tests 抽取此段验证拼接与转义）=== */
 var RAW = "https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/";
+/* 协议分区数据：加新协议在此加一条（group 选 udp/tcp）+ 对应表单与 env 拼接即可。
+   双栈协议只放一处并标 transport，避免同一协议出现两张卡混淆选择。 */
+var PROTOCOL_GROUPS = [
+  { id: "udp", title: "UDP 协议",
+    hint: "延迟低、抗丢包，速度快；但有些网络会压制或封 UDP，连不上时换 TCP 组。" },
+  { id: "tcp", title: "TCP 协议",
+    hint: "兼容性最好、最稳，几乎所有网络都能连，延迟略高。TrustTunnel 为 TCP+UDP 双栈，在 UDP 组，也可走 TCP。" }
+];
+var PROTOCOLS = [
+  { id: "masque", group: "udp", transport: "UDP", name: "MASQUE",
+    desc: "volto · HTTP/3 · Surge 真机实测 / sing-box 输出未真机实测", script: "masque.sh" },
+  { id: "trusttunnel", group: "udp", transport: "TCP+UDP 双栈", dual: true, name: "TrustTunnel",
+    desc: "AdGuard · 同端口双栈 · Surge / 官方 App · 真机实测", script: "trusttunnel.sh" },
+  { id: "vless", group: "tcp", transport: "TCP", name: "VLESS + XHTTP",
+    desc: "经 Cloudflare Tunnel · 全平台客户端", script: "vless-xhttp.sh" }
+];
 function shellQuote(v) {
   return "'" + String(v).replace(/'/g, "'\\''") + "'";
 }
@@ -243,11 +257,12 @@ var proto = "vless";
 var $ = function (id) { return document.getElementById(id); };
 function val(id) { return $(id).value.trim(); }
 function render() {
-  var cmd, script;
+  var cmd;
+  var meta = PROTOCOLS.filter(function (pr) { return pr.id === proto; })[0];
+  var script = meta.script;
   if (proto === "vless") {
     if (!val("v-path")) $("v-path").value = "/xhttp-" + randomHex(8);
     if (!val("v-uuid")) $("v-uuid").value = randomUuid();
-    script = "vless-xhttp.sh";
     cmd = buildCommand(script, {
       NODE_NAME: val("v-name") || "VLESS-XHTTP",
       TUNNEL_DOMAIN: val("v-domain") || "node.example.com",
@@ -256,7 +271,6 @@ function render() {
       CLIENT_UUID: val("v-uuid")
     });
   } else if (proto === "trusttunnel") {
-    script = "trusttunnel.sh";
     cmd = buildCommand(script, {
       NODE_NAME: val("t-name") || "TT-01",
       USERNAME: val("t-user") || "surge",
@@ -265,7 +279,6 @@ function render() {
       SERVER_HOST: val("t-host")
     });
   } else {
-    script = "masque.sh";
     cmd = buildCommand(script, {
       NODE_NAME: val("m-name") || "MASQUE-01",
       MASQUE_USERNAME: val("m-user") || "surge",
@@ -280,17 +293,57 @@ function render() {
 }
 function select(p) {
   proto = p;
-  $("tab-vless").setAttribute("aria-selected", p === "vless");
-  $("tab-masque").setAttribute("aria-selected", p === "masque");
-  $("tab-trusttunnel").setAttribute("aria-selected", p === "trusttunnel");
-  $("form-vless").hidden = p !== "vless";
-  $("form-masque").hidden = p !== "masque";
-  $("form-trusttunnel").hidden = p !== "trusttunnel";
+  PROTOCOLS.forEach(function (pr) {
+    var tab = $("tab-" + pr.id), form = $("form-" + pr.id);
+    if (tab) tab.setAttribute("aria-selected", pr.id === p);
+    if (form) form.hidden = pr.id !== p;
+  });
   render();
 }
-$("tab-vless").addEventListener("click", function () { select("vless"); });
-$("tab-masque").addEventListener("click", function () { select("masque"); });
-$("tab-trusttunnel").addEventListener("click", function () { select("trusttunnel"); });
+function renderProtocolTabs() {
+  var host = $("proto-groups");
+  PROTOCOL_GROUPS.forEach(function (g) {
+    var section = document.createElement("div");
+    section.className = "proto-group";
+    var h = document.createElement("h3");
+    h.textContent = g.title;
+    var hint = document.createElement("p");
+    hint.className = "group-hint";
+    hint.textContent = g.hint;
+    var tabs = document.createElement("div");
+    tabs.className = "tabs";
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", g.title);
+    PROTOCOLS.filter(function (pr) { return pr.group === g.id; }).forEach(function (pr) {
+      var btn = document.createElement("button");
+      btn.className = "tab";
+      btn.id = "tab-" + pr.id;
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", pr.id === proto);
+      var head = document.createElement("span");
+      head.className = "tab-head";
+      var name = document.createElement("strong");
+      name.textContent = pr.name;
+      var badge = document.createElement("span");
+      badge.className = "badge" + (pr.dual ? " dual" : "");
+      badge.textContent = pr.transport;
+      head.appendChild(name);
+      head.appendChild(badge);
+      var desc = document.createElement("span");
+      desc.className = "desc";
+      desc.textContent = pr.desc;
+      btn.appendChild(head);
+      btn.appendChild(desc);
+      btn.addEventListener("click", function () { select(pr.id); });
+      tabs.appendChild(btn);
+    });
+    section.appendChild(h);
+    section.appendChild(hint);
+    section.appendChild(tabs);
+    host.appendChild(section);
+  });
+}
+renderProtocolTabs();
 document.querySelectorAll("input").forEach(function (el) {
   el.addEventListener("input", render);
 });

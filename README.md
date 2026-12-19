@@ -17,7 +17,7 @@
 
 ## 快速开始
 
-打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。手动拼命令也可以：
+打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈在 UDP 栏，VLESS + XHTTP 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
 
 ```bash
 # VLESS + XHTTP（经 Cloudflare Tunnel；token 运行时隐藏输入）
