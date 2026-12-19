@@ -1,5 +1,6 @@
 #!/bin/sh
-# masque-xhttp: MASQUE（volto）一键安装（独立脚本版，Surge 专属协议）
+# masque-xhttp: MASQUE（volto）一键安装（客户端：Surge masque 策略 / sing-box 1.15+ http 出站 version 3；
+#   v2rayN/Xray 的 masque 是 CONNECT-IP，不同协议，连不上）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
@@ -50,6 +51,40 @@ dl() { # dl <url> <out>
   else wget -q -O "$2" "$1"; fi
 }
 
+# sing-box outbound（volto 官方 deployment.md Clients 一节形态）：
+# type http + version 3 + disable_version_fallback，tls.certificate_sha256
+# 为证书 DER 的 SHA-256 base64（与 Surge 指纹同一哈希、不同编码）。
+print_singbox() { # print_singbox <host> <password>
+  SB_HOST="$1"; SB_PASS="$2"
+  SB_PIN=""
+  if command -v openssl >/dev/null 2>&1 && [ -f /etc/volto/cert.pem ]; then
+    SB_PIN=$(openssl x509 -in /etc/volto/cert.pem -outform der 2>/dev/null \
+      | openssl dgst -sha256 -binary 2>/dev/null | openssl enc -base64 2>/dev/null | tr -d '\n')
+  fi
+  [ -n "$SB_PIN" ] || SB_PIN="<cert-sha256-base64>"
+  SB_TAG=$(printf '%s' "$NODE_NAME" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  echo ""
+  echo "-- sing-box outbound（需 sing-box 1.15+；粘进配置 outbounds 数组）--"
+  cat <<EOF
+{
+  "type": "http",
+  "tag": "$SB_TAG",
+  "server": "$SB_HOST",
+  "server_port": $PUBLIC_PORT,
+  "version": 3,
+  "disable_version_fallback": true,
+  "username": "$MASQUE_USERNAME",
+  "password": "$SB_PASS",
+  "tls": {
+    "enabled": true,
+    "server_name": "$SNI",
+    "certificate_sha256": ["$SB_PIN"]
+  }
+}
+EOF
+  echo "NOTE v2rayN/Xray 的 masque 是 CONNECT-IP，与本服务不同协议，连不上，别往里填。"
+}
+
 print_notes() {
   echo ""
   echo "NOTE 证书指纹是唯一信任锚，原样保留，不要用 skip-cert-verify 代替；"
@@ -75,7 +110,7 @@ if command -v systemctl >/dev/null; then
   systemctl is-active volto || true
   ss -ulnp 2>/dev/null | grep ":$INTERNAL_PORT" || echo "NOT_LISTENING"
   echo ""
-  echo "================ 客户端配置（MASQUE 为 Surge 专属）================"
+  echo "================ 客户端配置（Surge / sing-box）================"
   LINE=$(grep -E 'masque,' installer.log | head -1 || true)
   if [ -n "$LINE" ]; then
     LINE=$(printf '%s' "$LINE" | sed -E "s/^[^=]+ = /$NODE_NAME = /; s/, [0-9]+, sni=/, $PUBLIC_PORT, sni=/")
@@ -84,6 +119,9 @@ if command -v systemctl >/dev/null; then
     fi
     echo "-- Surge --"
     echo "$LINE"
+    SB_PASS=$(printf '%s' "$LINE" | sed -n 's/.*password=//p')
+    SB_HOST=$(printf '%s' "$LINE" | sed -E 's/^[^=]+ = masque, ([^,]+),.*/\1/')
+    print_singbox "$SB_HOST" "$SB_PASS"
   else
     echo "installer log 里没找到 Surge 行，请查 /tmp/volto-dl/installer.log"
   fi
@@ -262,9 +300,10 @@ rm -rf /tmp/volto-dl
 FINGERPRINT=$(openssl x509 -in /etc/volto/cert.pem -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
 HOST_OUT="${SERVER_HOST:-<server-ip>}"
 echo ""
-echo "================ 客户端配置（MASQUE 为 Surge 专属）================"
+echo "================ 客户端配置（Surge / sing-box）================"
 echo "-- Surge --"
 echo "$NODE_NAME = masque, $HOST_OUT, $PUBLIC_PORT, sni=$SNI, server-cert-fingerprint-sha256=$FINGERPRINT, username=$MASQUE_USERNAME, password=$PASSWORD"
+print_singbox "$HOST_OUT" "$PASSWORD"
 if [ -z "$SERVER_HOST" ]; then
   echo "NOTE 上面 <server-ip> 换成你的 VPS 公网 IP 或域名（生成器里填 SERVER_HOST 可自动带上）。"
 fi

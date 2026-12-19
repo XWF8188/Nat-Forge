@@ -25,7 +25,7 @@
   || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
 
-# MASQUE（volto，Surge 专属；密码服务器自动生成）
+# MASQUE（volto，Surge / sing-box；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
   | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
@@ -58,7 +58,16 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | 协议 | 服务端 | 客户端 | 装完输出 |
 |---|---|---|---|
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
-| MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | **Surge 专属**（其他客户端的 MASQUE 实现不兼容） | Surge 配置行（含证书指纹） |
+| MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge、sing-box 1.15+（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON |
+
+MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
+
+| 客户端 | 能否连 MASQUE | 说明 |
+|---|---|---|
+| Surge（iOS/macOS） | ✅ | `masque` 策略，装完打印配置行 |
+| sing-box 1.15+（含 Windows/Android/iOS 套壳，如 Hiddify，内核须 ≥1.15） | ✅ | `http` 出站 `"version": 3`，装完打印 outbound JSON；注意不是 sing-box 的 `masque-client` |
+| v2rayN / Xray `masque` | ❌ | 那是 CONNECT-IP（给 WARP 用），与本服务不同协议，填了也连不上 |
+| Clash/Mihomo | 未验证 | 不承诺能连 |
 
 服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，两个协议都支持。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
