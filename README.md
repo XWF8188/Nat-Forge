@@ -2,11 +2,11 @@
 
 > **English summary:** masque-xhttp is a one-line-command node installer.
 > Pick a protocol on the generator page, fill a few parameters, paste the
-> generated command into your VPS terminal, and it installs either MASQUE
-> (volto, HTTP/3, Surge) or VLESS + XHTTP behind a Cloudflare Tunnel
-> (all major clients). Pinned versions with checksum verification, isolated
+> generated command into your VPS terminal, and it installs MASQUE
+> (volto, HTTP/3, Surge), VLESS + XHTTP behind a Cloudflare Tunnel
+> (all major clients), or TrustTunnel (AdGuard, Surge / official app). Pinned versions with checksum verification, isolated
 > directories/services, secrets never embedded in the command — the tunnel
-> token is prompted hidden at runtime, the MASQUE password is generated
+> token is prompted hidden at runtime, the MASQUE / TrustTunnel passwords are generated
 > server-side.
 
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
@@ -29,6 +29,11 @@
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
   | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
+
+# TrustTunnel（AdGuard，TCP+UDP 同端口；Surge / 官方 App，未真机实测；密码服务器自动生成）
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh) \
+  | env NODE_NAME='TT-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 ```
 
 命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget。装完终端直接打印客户端配置，导入测速即可。
@@ -38,7 +43,7 @@
 生成器页面有「卸载」区，选协议复制一行命令即可；手动拼也可以：
 
 ```bash
-# PROTOCOL=masque / vless / all；运行后列清单，输入 yes 才执行
+# PROTOCOL=masque / vless / trusttunnel / all；运行后列清单，输入 yes 才执行
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh) \
   | env PROTOCOL=all sh
@@ -46,7 +51,10 @@
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
 日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，
-删 `/opt/vless-xhttp`（含 Xray、cloudflared、配置与 token）及日志。
+删 `/opt/vless-xhttp`（含 Xray、cloudflared、配置与 token）及日志；
+TrustTunnel 停并禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhttp`
+（含 endpoint、配置、证书）及日志、trusttunnel 用户/组
+（官方默认 `/opt/trusttunnel` 实例不动）。
 systemd 与 OpenRC 都适配，不存在的跳过，最后打印残留检查。
 
 不删什么：其他实例（如自己另装的 `/root/agsbx`）一律不动；
@@ -59,6 +67,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 |---|---|---|---|
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
+| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（h3=true；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；尚未真机实测 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 
@@ -69,11 +78,13 @@ MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 | v2rayN / Xray `masque` | ❌ | 那是 CONNECT-IP（给 WARP 用），与本服务不同协议，填了也连不上 |
 | Clash/Mihomo | 未验证 | 不承诺能连 |
 
-服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，两个协议都支持。
+服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持。
+TrustTunnel 官方预编译包为静态链接（static-pie），Alpine 可跑（未真机实测）；
+独立目录 `/opt/trusttunnel-xhttp`、服务名 `trusttunnel-xhttp`，不碰官方默认实例。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
 （官方静态二进制 + 自签证书 + OpenRC 服务）。
 
-两个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
+三个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
 或已有实例就停下报错、绝不擅自换端口、下载固定版本并校验 SHA256
 （volto 安装器自带 release 签名校验）。
 
@@ -100,17 +111,29 @@ MASQUE（`install/masque.sh`）：
 | `SERVER_HOST` | 否 | 公网 IP/域名；NAT 机器建议填 |
 | `NODE_NAME` | 否 | 节点名 |
 
+TrustTunnel（`install/trusttunnel.sh`）：
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `PUBLIC_PORT` | 否（443） | 客户端连的公网端口（TCP+UDP）；NAT 机器填映射外侧端口，TCP/UDP 两个映射都要建 |
+| `INTERNAL_PORT` | 否（同公网） | endpoint 监听的内部端口（TCP+UDP）；NAT 填映射内侧端口 |
+| `USERNAME` | 否（surge） | 用户名；密码自动生成 |
+| `SERVER_HOST` | 否 | 公网 IP/域名；填了会导出 tt:// 深链，NAT 机器建议填 |
+| `NODE_NAME` | 否 | 节点名 |
+| `SNI` | 否（trusttunnel.internal） | 自签证书的 SNI/主机名 |
+
 ## 安全说明
 
 - **秘密不进命令**：Tunnel token 运行时隐藏输入（不显示、不进 shell 历史），
-  MASQUE 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
+  MASQUE / TrustTunnel 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
 - **`curl | sh` 的信任**：命令从本仓库 main 分支拉脚本，等于信任仓库当前内容。
   不放心就先看脚本源码（生成器页面有链接），或下载到文件审完再跑；
   脚本下载的程序固定版本并校验 SHA256（volto 另有 release 签名校验）。
-- **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE 密码和证书指纹，
+- **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel 密码和证书指纹，
   别发公开群；证书指纹是信任锚，不要用 `skip-cert-verify` 代替。
-- **撤销**：删掉服务与目录（VLESS：`/opt/vless-xhttp` 及对应服务文件；
-  MASQUE：`/etc/volto` 与 volto 服务），并在 Cloudflare 后台删除 Tunnel。
+- **撤销**：用卸载脚本删掉服务与目录（VLESS：`/opt/vless-xhttp`；
+  MASQUE：`/etc/volto` 与 volto 服务；TrustTunnel：`/opt/trusttunnel-xhttp`
+  与 trusttunnel-xhttp 服务），并在 Cloudflare 后台删除 Tunnel。
 
 ## 已知限制
 
@@ -121,12 +144,16 @@ MASQUE（`install/masque.sh`）：
 - VLESS 的分享链接 / Clash / sing-box 输出为实验性：xhttp transport 与
   VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异，
   Surge 行经实测。
+- TrustTunnel 尚未真机实测：脚本逻辑（下载校验、配置、服务、启动验证）
+  按官方 CONFIGURATION.md 与 Surge 手册编写，endpoint 本地试运行可监听
+  TCP+UDP 并导出 tt://；Surge 连通性待实测。Surge 的 TrustTunnel
+  不支持 UDP 转发（h3=true 只是隧道本身走 HTTP/3）。
 
 ## 合规声明
 
 本项目是通用的服务器部署工具，请仅在你拥有或获授权管理的服务器上使用，
 并遵守所在地区法律法规与服务商条款。使用者自行承担使用后果。
-与 Surge、Cloudflare、Xray、volto 等上游项目无隶属关系。
+与 Surge、Cloudflare、Xray、volto、TrustTunnel 等上游项目无隶属关系。
 
 ## 许可证
 

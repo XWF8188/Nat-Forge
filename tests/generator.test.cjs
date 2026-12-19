@@ -38,8 +38,8 @@ assert(cmd.includes("NODE_NAME='a'\\''; rm -rf /;"), "注入内容未正确转�
 // 转义后整条命令里不应出现未被引号保护的 ; rm
 assert(!/[^'] ; rm/.test(cmd.replace(/'\\''/g, "")), "疑似未转义注入");
 
-// 卸载命令：三档协议都走 uninstall.sh + PROTOCOL，带 wget 兜底
-for (const p of ["masque", "vless", "all"]) {
+// 卸载命令：四档协议都走 uninstall.sh + PROTOCOL，带 wget 兜底
+for (const p of ["masque", "vless", "trusttunnel", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh" +
@@ -47,6 +47,22 @@ for (const p of ["masque", "vless", "all"]) {
       " | env PROTOCOL='" + p + "' sh"
   );
 }
+
+// TrustTunnel 命令拼接（与生成器表单字段一致）
+cmd = buildCommand("trusttunnel.sh", {
+  NODE_NAME: "TT-01",
+  USERNAME: "surge",
+  PUBLIC_PORT: "443",
+  INTERNAL_PORT: "443",
+  SERVER_HOST: "203.0.113.10",
+});
+assert.strictEqual(
+  cmd,
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh)" +
+    " | env NODE_NAME='TT-01' USERNAME='surge' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
+    " SERVER_HOST='203.0.113.10' sh"
+);
 
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");

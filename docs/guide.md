@@ -6,12 +6,15 @@
 ## 这是什么，适合谁
 
 - 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
-- 两种协议二选一：
+- 三种协议选一：
   - **VLESS + XHTTP**：经 Cloudflare Tunnel 对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
   - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 已真机实测能连；sing-box 1.15+ 按 volto 官方文档输出配置、尚未真机实测（v2rayN 的 MASQUE 是另一种协议，连不上）；
     需要 UDP 端口可用，NAT 小鸡要先在商家面板做 UDP 映射。
+  - **TrustTunnel**：AdGuard 的协议，TCP+UDP 同一个端口（HTTP/2 走 TCP、
+    HTTP/3 走 UDP），客户端 Surge 或官方 App；尚未真机实测。
+    NAT 小鸡要先在商家面板做 TCP 与 UDP 两个映射。
 
 流程：
 
@@ -27,7 +30,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（两种协议都行、已真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS） |
+| 客户端 | Surge（MASQUE/VLESS 已真机实测；TrustTunnel 未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS）；TrustTunnel 官方 App（仅 TrustTunnel） |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -63,7 +66,17 @@ MASQUE 逐项：
 | UDP 内部端口 | volto 监听端口。无 NAT 与公网相同；NAT 填映射的**内侧**端口 |
 | 服务器公网 IP | NAT 机器建议填商家给的公网 IP；独立 IP 可留空 |
 
-NAT 小鸡提醒：先在商家面板确认映射是 **UDP**（MASQUE 只走 UDP），
+TrustTunnel 逐项：
+
+| 栏位 | 填什么 |
+|---|---|
+| 节点名称 / 用户名 | 自己起；密码不用填，服务器自动生成 |
+| 公网端口 | 客户端连的端口（TCP+UDP 同号）。独立 IP 填 443；NAT 小鸡填商家面板映射的**外侧**端口 |
+| 内部端口 | endpoint 监听端口。无 NAT 与公网相同；NAT 填映射的**内侧**端口 |
+| 服务器公网 IP | 建议填，填了会一并导出官方 tt:// 深链；留空则配置行里是占位符 |
+
+NAT 小鸡提醒：先在商家面板确认映射协议对——MASQUE 只走 **UDP**；
+TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
 外侧端口→内侧端口对上生成器里填的两个数。VLESS 走隧道不需要映射。
 
 ## 第三步：SSH 粘贴命令
@@ -83,7 +96,7 @@ NAT 小鸡提醒：先在商家面板确认映射是 **UDP**（MASQUE 只走 UDP
 
 装完终端打印「客户端配置」段：
 
-- **Surge**：整行复制（`名字 = vless, ...` 或 `名字 = masque, ...`），
+- **Surge**：整行复制（`名字 = vless, ...` / `名字 = masque, ...` / `名字 = trust-tunnel, ...`），
   发到手机，Surge → 策略 → 从剪贴板导入，点测速，有延迟数字就是通了；
 - **Shadowrocket / v2rayNG 等**：复制 `vless://` 分享链接导入
   （实验性，个别客户端对 xhttp/encryption 支持不全，连不上换 Surge 验证服务端）；
@@ -93,7 +106,12 @@ NAT 小鸡提醒：先在商家面板确认映射是 **UDP**（MASQUE 只走 UDP
   `outbounds` 数组（需 sing-box 1.15+，套壳如 Hiddify 看内核版本）；
   该输出按 volto 官方文档生成，尚未真机实测，连不上先用 Surge 验证服务端；
   v2rayN 里没有能导入的 MASQUE 格式，它的 MASQUE 是 CONNECT-IP，
-  与本服务不同协议，手动填也连不上。
+  与本服务不同协议，手动填也连不上；
+- **TrustTunnel 官方 App**：复制 `tt://` 深链导入（生成器填了公网 IP/域名
+  才会打印；没填可按终端提示的命令手动导出）。Surge 行带 `h3=true`
+  走 HTTP/3，UDP 不通时去掉 `h3=true` 改走 HTTP/2（TCP）；
+  Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 尚未真机实测，
+  连不上把终端输出与 Surge 报错发来排查。
 
 VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
 普通 GET 访问 XHTTP 路径本就返回 404，两边一致说明隧道已通。
@@ -108,7 +126,7 @@ VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
 
 **已有实例（ALREADY_EXISTS）**：之前装过（或装一半失败）。
 确认不要旧配置后删掉再重跑：VLESS 删 `/opt/vless-xhttp` 及对应服务文件；
-MASQUE 删 `/etc/volto`。里面有已生成的密钥/token，删了客户端配置要换新的，
+MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`。里面有已生成的密钥/token，删了客户端配置要换新的，
 不确定先改名备份。
 
 **MASQUE 在 Alpine 上**：已支持，脚本自动走 OpenRC 手动适配分支
@@ -119,8 +137,9 @@ MASQUE 删 `/etc/volto`。里面有已生成的密钥/token，删了客户端配
 报 UNSUPPORTED_ARCH 说明是其他架构（如 armv7、riscv），当前不支持。
 
 **测速不通**：MASQUE 查商家面板 UDP 映射与防火墙是否放行 UDP；
-VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname 域名端口对不对；
-两种都确认配置复制完整、无多余空格换行。
+TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 可先去掉 `h3=true`
+走 TCP 验证；VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname
+域名端口对不对；都确认配置复制完整、无多余空格换行。
 
 **命令能转发给别人吗**：命令不含密码/token，可以。但装完打印的客户端
 配置含钥匙，不要发公开群。
@@ -129,18 +148,20 @@ VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname 域名端口对不�
 
 ## 卸载
 
-打开生成器页面「卸载」区，选要删的协议（MASQUE / VLESS / 两个都删），
+打开生成器页面「卸载」区，选要删的协议（MASQUE / VLESS / TrustTunnel / 全部删），
 复制命令 SSH 粘贴回车。脚本先列出将删清单，输入 `yes` 才执行
 （输错或直接回车即取消，什么都不删）。
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
 日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，
-删 `/opt/vless-xhttp`（含配置与 Tunnel token）及日志。删完打印残留检查，
-看到 `UNINSTALL_DONE` 即完成。
+删 `/opt/vless-xhttp`（含配置与 Tunnel token）及日志；TrustTunnel 停并
+禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhttp`（含配置与证书）
+及日志、trusttunnel 用户/组（官方默认 `/opt/trusttunnel` 不动）。
+删完打印残留检查，看到 `UNINSTALL_DONE` 即完成。
 
 不删什么：你自己另装的其他实例一律不动。还有两处要手动收尾：
 VLESS 去 Cloudflare Zero Trust 后台删除 Tunnel（及对应 DNS 记录）；
-MASQUE 的 NAT UDP 端口映射去商家面板删除。配置里有密码/密钥/token，
+MASQUE / TrustTunnel 的 NAT 端口映射去商家面板删除。配置里有密码/密钥/token，
 删了客户端配置即失效，不确定先改名备份再卸载。
 
 ## 安全须知
@@ -149,4 +170,4 @@ MASQUE 的 NAT UDP 端口映射去商家面板删除。配置里有密码/密钥
   就能冒充你的隧道，泄露了去 Cloudflare 后台重置/删除重建。
 - 脚本固定版本 + SHA256 校验下载文件，volto 安装器另有 release 签名校验；
   但 `curl | sh` 本身信任本仓库，先看源码再跑是你的权利。
-- MASQUE 配置行里的证书指纹是信任锚，原样保留，不要用 skip-cert-verify 代替。
+- MASQUE / TrustTunnel 配置行里的证书指纹是信任锚，原样保留，不要用 skip-cert-verify 代替。
