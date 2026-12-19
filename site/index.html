@@ -308,12 +308,12 @@
     <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
     <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
-    <tr><td>Hysteria2</td><td>Surge（hysteria2 策略，支持端口跳跃每 30 秒换端口）；v2rayN / Clash / sing-box 输出未真机实测；尚未真机实测</td><td>Surge 配置行（含证书指纹，跳跃模式带 port-hopping）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测）</td></tr>
+    <tr><td>Hysteria2</td><td>Surge（hysteria2 策略，支持端口跳跃每 30 秒换端口）；Surge 单端口 ✅ 真机实测；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测</td><td>Surge 配置行（含证书指纹，跳跃模式带 port-hopping）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测）</td></tr>
     <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；✅ 真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
   </table>
   </div>
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
-    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，四个协议都支持（TrustTunnel / Hysteria2 官方包为静态链接；TrustTunnel 已在 arm64 Alpine 容器真机实测，Hysteria2 尚未真机实测）。
+    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，四个协议都支持（TrustTunnel / Hysteria2 官方包为静态链接；TrustTunnel / Hysteria2 单端口已在 arm64 Alpine 容器真机实测，Hysteria2 端口跳跃未真机实测）。
     详细步骤见
     <a href="https://github.com/XWF8188/tunnel-forge/blob/main/docs/guide.md">新手教程</a>。</p>
 </section>
@@ -340,7 +340,7 @@ var PROTOCOLS = [
   { id: "trusttunnel", group: "udp", transport: "TCP+UDP 双栈", dual: true, name: "TrustTunnel",
     desc: "AdGuard · 同端口双栈 · Surge / 官方 App · 真机实测", script: "trusttunnel.sh" },
   { id: "hysteria2", group: "udp", transport: "UDP", name: "Hysteria2",
-    desc: "QUIC · 可选端口跳跃 30 秒 · Surge 优先 · 未真机实测", script: "hysteria2.sh" },
+    desc: "QUIC · 单端口真机实测 · 可选端口跳跃 30 秒（未实测）", script: "hysteria2.sh" },
   { id: "vless", group: "tcp", transport: "TCP", name: "VLESS + XHTTP",
     desc: "经 Cloudflare Tunnel · 全平台客户端", script: "vless-xhttp.sh" }
 ];

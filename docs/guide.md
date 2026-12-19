@@ -18,7 +18,7 @@
   - **Hysteria2**：走 UDP 的 QUIC 协议，抗丢包、速度快，Surge 优先；
     可选**端口跳跃**（客户端每 30 秒换一个 UDP 端口，绕单端口限速），
     但跳跃需要一整段 UDP 端口直达服务器，NAT 小鸡通常只有单个映射，
-    只能用默认单端口模式。尚未真机实测。
+    只能用默认单端口模式。单端口已真机实测连通，端口跳跃未真机实测。
 
 流程：
 
@@ -34,7 +34,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（MASQUE / VLESS / TrustTunnel 已真机实测；Hysteria2 未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS）；TrustTunnel 官方 App（仅 TrustTunnel） |
+| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口已真机实测；Hysteria2 端口跳跃未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS）；TrustTunnel 官方 App（仅 TrustTunnel） |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -125,7 +125,7 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
 - **Hysteria2**：Surge 整行复制导入（`名字 = hysteria2, ...`）；
   跳跃模式的行带 `port-hopping` 与 `port-hopping-interval=30`，即每 30 秒换端口。
   另有 hysteria2:// 分享链接（v2rayN 等）、Clash YAML、sing-box JSON，
-  均未真机实测，连不上先用 Surge 验证服务端。Hysteria2 尚未真机实测；
+  均未真机实测，连不上先用 Surge 验证服务端。Hysteria2 单端口已真机实测连通、端口跳跃未真机实测；
 - **TrustTunnel 官方 App**：复制 `tt://` 深链导入（生成器填了公网 IP/域名
   才会打印；没填可按终端提示的命令手动导出）。Surge 默认行走 HTTP/2（TCP），
   另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
