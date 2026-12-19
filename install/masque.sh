@@ -140,10 +140,20 @@ addgroup -S volto 2>/dev/null || true
 if ! id volto >/dev/null 2>&1; then
   adduser -S -D -H -G volto -s /sbin/nologin volto 2>/dev/null || true
 fi
-if ! id -u volto >/dev/null 2>&1 || ! group_exists volto; then
+# 用户可能已存在但主组是 nogroup、不在 volto 组（真机已踩过：文件
+# root:volto 0640 它读不了，服务启动即崩）。强制加入组并验证成员关系。
+if id -u volto >/dev/null 2>&1 && group_exists volto; then
+  adduser volto volto 2>/dev/null || true
+fi
+if ! id -u volto >/dev/null 2>&1; then
   RUN_USER=root
   if group_exists nogroup; then RUN_GROUP=nogroup; else RUN_GROUP=root; fi
-  echo "NOTE 本环境建不出 volto 系统用户/组，降级以 $RUN_USER:$RUN_GROUP 运行（功能不受影响，隔离性弱一些）。"
+  echo "NOTE 本环境建不出 volto 系统用户，降级以 $RUN_USER:$RUN_GROUP 运行（功能不受影响，隔离性弱一些）。"
+elif ! id -Gn volto 2>/dev/null | tr ' ' '\n' | grep -qx volto; then
+  # 仍不在 volto 组：文件属组改用其主组，保证 0640 它能读
+  RUN_GROUP=$(id -gn volto 2>/dev/null || echo nogroup)
+  group_exists "$RUN_GROUP" || RUN_GROUP=root
+  echo "NOTE volto 用户不在 volto 组，文件属组改用其主组 $RUN_GROUP（功能不受影响）。"
 fi
 mkdir -p /etc/volto
 safe_chown "root:$RUN_GROUP" /etc/volto
@@ -212,12 +222,41 @@ respawn_max=0
 depend() { need net; after firewall; }
 EOS
 chmod +x /etc/init.d/volto
+# 日志文件必须预先建好并归运行用户：/var/log 一般 root 所有，
+# volto 无权在里面建文件，supervise-daemon 会直接起不来（真机已踩过）。
+touch /var/log/volto.log
+safe_chown "$RUN_USER:$RUN_GROUP" /var/log/volto.log
+chmod 0644 /var/log/volto.log
 rc-update add volto default
 rc-service volto start
 sleep 3
 echo "==STATUS=="
 rc-service volto status || true
-ss -ulnp 2>/dev/null | grep ":$INTERNAL_PORT" || echo "NOT_LISTENING"
+# 启动验证：进程存活且 UDP 端口在监听，任一失败打印日志并报错退出，
+# 不假装成功（曾出现 status started 但进程已崩、节点行照样打印）。
+PROC_OK=0
+if command -v pgrep >/dev/null 2>&1; then
+  pgrep -x volto >/dev/null 2>&1 && PROC_OK=1
+elif command -v pidof >/dev/null 2>&1; then
+  pidof volto >/dev/null 2>&1 && PROC_OK=1
+elif [ -f /run/volto.pid ]; then
+  kill -0 "$(cat /run/volto.pid 2>/dev/null)" 2>/dev/null && PROC_OK=1
+else
+  PROC_OK=1  # 无检测工具时不误杀，靠下面的监听检查
+fi
+LISTEN_OK=1
+if command -v ss >/dev/null 2>&1; then
+  ss -uln 2>/dev/null | grep -q ":$INTERNAL_PORT " || LISTEN_OK=0
+elif command -v netstat >/dev/null 2>&1; then
+  netstat -uln 2>/dev/null | grep -q ":$INTERNAL_PORT " || LISTEN_OK=0
+fi
+if [ "$PROC_OK" -ne 1 ] || [ "$LISTEN_OK" -ne 1 ]; then
+  echo "ERROR SERVICE_NOT_RUNNING 进程存活=$PROC_OK UDP监听=$LISTEN_OK（端口 $INTERNAL_PORT），最近日志：" >&2
+  tail -30 /var/log/volto.log >&2 2>/dev/null || echo "（无日志文件）" >&2
+  echo "排查：rc-service volto status；手动前台跑 su $RUN_USER -s /bin/sh -c '/usr/local/bin/volto --config /etc/volto/config.toml' 看报错。修好后 rc-service volto restart，配置与密码都在 /etc/volto/config.toml，不用重装。" >&2
+  exit 8
+fi
+ss -ulnp 2>/dev/null | grep ":$INTERNAL_PORT" || netstat -ulnp 2>/dev/null | grep ":$INTERNAL_PORT" || true
 rm -rf /tmp/volto-dl
 
 FINGERPRINT=$(openssl x509 -in /etc/volto/cert.pem -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
