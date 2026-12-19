@@ -120,8 +120,23 @@ VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname 域名端口对不�
 **命令能转发给别人吗**：命令不含密码/token，可以。但装完打印的客户端
 配置含钥匙，不要发公开群。
 
-**怎么卸载/撤销**：停服务并删目录（见上），VLESS 再去 Cloudflare 后台
-删除 Tunnel；MASQUE 删 `/etc/volto` 后旧配置行即失效。
+**怎么卸载/撤销**：用卸载脚本一行命令，见下面「卸载」一节。
+
+## 卸载
+
+打开生成器页面「卸载」区，选要删的协议（MASQUE / VLESS / 两个都删），
+复制命令 SSH 粘贴回车。脚本先列出将删清单，输入 `yes` 才执行
+（输错或直接回车即取消，什么都不删）。
+
+删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
+日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，
+删 `/opt/vless-xhttp`（含配置与 Tunnel token）及日志。删完打印残留检查，
+看到 `UNINSTALL_DONE` 即完成。
+
+不删什么：你自己另装的其他实例一律不动。还有两处要手动收尾：
+VLESS 去 Cloudflare Zero Trust 后台删除 Tunnel（及对应 DNS 记录）；
+MASQUE 的 NAT UDP 端口映射去商家面板删除。配置里有密码/密钥/token，
+删了客户端配置即失效，不确定先改名备份再卸载。
 
 ## 安全须知
 

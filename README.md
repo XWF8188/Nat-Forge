@@ -33,6 +33,26 @@
 
 命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget。装完终端直接打印客户端配置，导入测速即可。
 
+## 卸载
+
+生成器页面有「卸载」区，选协议复制一行命令即可；手动拼也可以：
+
+```bash
+# PROTOCOL=masque / vless / all；运行后列清单，输入 yes 才执行
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh) \
+  | env PROTOCOL=all sh
+```
+
+删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
+日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，
+删 `/opt/vless-xhttp`（含 Xray、cloudflared、配置与 token）及日志。
+systemd 与 OpenRC 都适配，不存在的跳过，最后打印残留检查。
+
+不删什么：其他实例（如自己另装的 `/root/agsbx`）一律不动；
+Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面板删。
+注意配置里有已生成的密码/密钥/token，删了客户端配置即失效，不确定先备份。
+
 ## 协议与客户端支持
 
 | 协议 | 服务端 | 客户端 | 装完输出 |

@@ -6,8 +6,8 @@ const assert = require("assert");
 const html = fs.readFileSync(path.join(__dirname, "..", "site", "index.html"), "utf8");
 const m = html.match(/\/\* === generator-logic-start[\s\S]*?=== generator-logic-end === \*\//);
 assert(m, "index.html 里找不到 generator-logic 段");
-const { buildCommand, shellQuote, randomUuid } = new Function(
-  m[0] + "\nreturn { buildCommand, shellQuote, randomUuid };"
+const { buildCommand, buildUninstallCommand, shellQuote, randomUuid } = new Function(
+  m[0] + "\nreturn { buildCommand, buildUninstallCommand, shellQuote, randomUuid };"
 )();
 
 // 基本拼接
@@ -37,6 +37,16 @@ assert.strictEqual(shellQuote(evil), "'a'\\''; rm -rf /; echo $(id) `whoami`'");
 assert(cmd.includes("NODE_NAME='a'\\''; rm -rf /;"), "注入内容未正确转义: " + cmd);
 // 转义后整条命令里不应出现未被引号保护的 ; rm
 assert(!/[^'] ; rm/.test(cmd.replace(/'\\''/g, "")), "疑似未转义注入");
+
+// 卸载命令：三档协议都走 uninstall.sh + PROTOCOL，带 wget 兜底
+for (const p of ["masque", "vless", "all"]) {
+  assert.strictEqual(
+    buildUninstallCommand(p),
+    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh" +
+      " || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh)" +
+      " | env PROTOCOL='" + p + "' sh"
+  );
+}
 
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");

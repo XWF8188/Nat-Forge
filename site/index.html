@@ -140,6 +140,30 @@
 </section>
 
 <section>
+  <h2>卸载</h2>
+  <p>装了想删干净，用下面的一行命令。运行后先列出将删清单，输入 <code>yes</code> 才执行；
+    只删本项目装的服务与文件，不碰其他实例。Cloudflare Tunnel 与 NAT 端口映射需去各自后台删。</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" id="tab-uninstall-masque" role="tab" aria-selected="false">
+      <strong>卸载 MASQUE</strong><span>停 volto，删程序、配置、日志与用户</span>
+    </button>
+    <button class="tab" id="tab-uninstall-vless" role="tab" aria-selected="false">
+      <strong>卸载 VLESS</strong><span>停 Xray 与 cloudflared，删 /opt/vless-xhttp</span>
+    </button>
+    <button class="tab" id="tab-uninstall-all" role="tab" aria-selected="true">
+      <strong>两个都卸载</strong><span>MASQUE 与 VLESS 一起删干净</span>
+    </button>
+  </div>
+  <pre><code id="uninstall-cmd"></code></pre>
+  <div class="actions">
+    <button class="btn" id="copy-uninstall" type="button">复制卸载命令</button>
+    <a class="btn ghost" href="https://github.com/XWF8188/masque-xhttp/blob/main/install/uninstall.sh"
+      target="_blank" rel="noopener">先看卸载脚本源码</a>
+    <span class="muted" id="copied-uninstall" hidden>已复制，去 VPS 终端粘贴回车。</span>
+  </div>
+</section>
+
+<section>
   <h2>客户端支持</h2>
   <table>
     <tr><th>协议</th><th>客户端</th><th>装完输出</th></tr>
@@ -173,6 +197,9 @@ function buildCommand(script, env) {
   });
   var url = RAW + script;
   return "(curl -fsSL " + url + " || wget -qO- " + url + ") | env " + parts.join(" ") + " sh";
+}
+function buildUninstallCommand(protocol) {
+  return buildCommand("uninstall.sh", { PROTOCOL: protocol });
 }
 function randomHex(bytes) {
   var a = new Uint8Array(bytes);
@@ -247,6 +274,33 @@ $("copy").addEventListener("click", function () {
   }
 });
 render();
+
+var uninstallProto = "all";
+function renderUninstall() {
+  ["masque", "vless", "all"].forEach(function (p) {
+    $("tab-uninstall-" + p).setAttribute("aria-selected", p === uninstallProto);
+  });
+  $("uninstall-cmd").textContent = buildUninstallCommand(uninstallProto);
+  $("copied-uninstall").hidden = true;
+}
+["masque", "vless", "all"].forEach(function (p) {
+  $("tab-uninstall-" + p).addEventListener("click", function () {
+    uninstallProto = p; renderUninstall();
+  });
+});
+$("copy-uninstall").addEventListener("click", function () {
+  var text = $("uninstall-cmd").textContent;
+  function done() { $("copied-uninstall").hidden = false; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, done);
+  } else {
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand("copy"); } catch (e) {}
+    ta.remove(); done();
+  }
+});
+renderUninstall();
 </script>
 </body>
 </html>
