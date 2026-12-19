@@ -10,7 +10,9 @@
 # 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2；CODE=all 同全部
 # 节点信息含密码/密钥，只存在本机 /etc/tunnel-forge/（0600），别外发。
 # 老节点（旧版脚本装的）无存档时会自动从现有配置读回参数补档并生成统一短码；
-# 公网 IP/映射端口配置里没有，补档里用 <server-ip> 占位、端口为内部端口，需手动替换。
+# 公网 IP 自动探测填入（NAT 机器出站 IP 即公网入口 IP），探测失败才用
+# <server-ip> 占位；端口为内部端口，商家映射端口不同时需手动替换。
+# 已补档的旧存档若仍含 <server-ip>，运行时也会自动探测并更新填入。
 set -u
 
 BASE_DIR="${TF_BASE_DIR:-/etc/tunnel-forge}"
@@ -54,12 +56,79 @@ fi
 # ---------- 老节点自动补档 ----------
 # 旧版脚本装的节点没有存档/短码：检测本机已装协议，从其现有配置读回
 # 参数重建节点信息存档并生成统一短码。读不到的字段标注「未记录」，
-# 公网 IP/映射端口配置里没有，用 <server-ip> 占位并注明需手动替换。
+# 公网 IP 自动探测填入（NAT 出站 IP 即公网入口 IP），探测失败才用
+# <server-ip> 占位；端口为内部端口，商家映射端口不同时需手动替换。
 VOLTO_DIR="${TF_VOLTO_DIR:-/etc/volto}"
 VLESS_DIR="${TF_VLESS_DIR:-/opt/vless-xhttp}"
 TT_DIR="${TF_TT_DIR:-/opt/trusttunnel-xhttp}"
 HY2_DIR="${TF_HY2_DIR:-/opt/hysteria2-forge}"
 UNREC="<未记录>"
+
+# ---------- 公网 IP 自动探测 ----------
+# 只在补档或旧存档含 <server-ip> 占位时才探测（结果缓存，只探一次）；
+# 多个 IP 回显服务兜底、短超时；NAT 机器出站 IP 即公网入口 IP。
+# 探测失败保留 <server-ip> 占位并在存档 NOTE 里注明。
+PUBLIC_IP=""
+PUBLIC_IP_TRIED=0
+SERVER_HOST="<server-ip>"
+valid_ipv4() {
+  echo "$1" | awk -F. 'NF==4 { for (i=1;i<=4;i++) { if ($i !~ /^[0-9]+$/ || $i+0>255) exit 1 } exit 0 } { exit 1 }'
+}
+fetch_ip_url() { # fetch_ip_url <url>：curl 优先，失败/无 curl 再 wget
+  OUT=""
+  if command -v curl >/dev/null 2>&1; then
+    OUT=$(curl -4 -fsS --connect-timeout 2 --max-time 3 "$1" 2>/dev/null || true)
+  fi
+  if [ -z "$OUT" ] && command -v wget >/dev/null 2>&1; then
+    OUT=$(wget -q -O - -T 3 "$1" 2>/dev/null || true)
+  fi
+  printf '%s' "$OUT"
+}
+detect_public_ip() {
+  [ "$PUBLIC_IP_TRIED" -eq 1 ] && { [ -n "$PUBLIC_IP" ]; return; }
+  PUBLIC_IP_TRIED=1
+  for URL in \
+    "https://api.ipify.org" \
+    "https://icanhazip.com" \
+    "https://ifconfig.me/ip" \
+    "https://ipinfo.io/ip"; do
+    IP=$(fetch_ip_url "$URL" | tr -d ' \t\r' | head -n 1)
+    if valid_ipv4 "$IP"; then
+      PUBLIC_IP="$IP"
+      SERVER_HOST="$IP"
+      return 0
+    fi
+  done
+  return 1
+}
+# 已有存档若含 <server-ip> 占位，探测到公网 IP 后原地更新填入
+update_placeholder_archives() {
+  NEED=0
+  for p in masque vless trusttunnel hysteria2; do
+    if [ -f "$NODES_DIR/$p.txt" ] && grep -q '<server-ip>' "$NODES_DIR/$p.txt" 2>/dev/null; then
+      NEED=1
+    fi
+  done
+  [ "$NEED" -eq 1 ] || return 0
+  if ! detect_public_ip; then
+    echo "未能自动探测公网 IP，已有存档保留 <server-ip> 占位，请按商家面板手动替换。"
+    return 0
+  fi
+  for p in masque vless trusttunnel hysteria2; do
+    F="$NODES_DIR/$p.txt"
+    [ -f "$F" ] && grep -q '<server-ip>' "$F" 2>/dev/null || continue
+    TMPF="$NODES_DIR/.$p.ip.tmp"
+    if ( umask 077; sed \
+        -e 's|NOTE 本条为老节点自动补档：公网 IP 与商家映射端口配置里没有，|NOTE 本条为老节点自动补档：公网 IP 已自动探测填入（NAT 出站 IP），|' \
+        -e 's|NOTE <server-ip> 与端口请按商家面板实际映射手动替换；|NOTE 端口为内部端口，商家映射端口不同时请按面板实际映射替换；|' \
+        -e "s|<server-ip>|$PUBLIC_IP|g" "$F" > "$TMPF" ) 2>/dev/null \
+       && chmod 600 "$TMPF" && mv "$TMPF" "$F"; then
+      echo "已为 $(label "$p") 存档自动填入公网 IP $PUBLIC_IP。"
+    else
+      rm -f "$TMPF" 2>/dev/null || true
+    fi
+  done
+}
 
 toml_str() { # toml_str <文件> <键>：取第一个 key = "value"
   sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p" "$1" 2>/dev/null | head -n 1
@@ -109,13 +178,19 @@ save_backfill() { # save_backfill <协议> <临时文件>
   return 1
 }
 backfill_note() {
-  echo "NOTE 本条为老节点自动补档：公网 IP 与商家映射端口配置里没有，"
-  echo "NOTE <server-ip> 与端口请按商家面板实际映射手动替换；标 $UNREC 的字段未能从配置读回。"
+  if [ -n "$PUBLIC_IP" ]; then
+    echo "NOTE 本条为老节点自动补档：公网 IP 已自动探测填入（NAT 出站 IP），"
+    echo "NOTE 端口为内部端口，商家映射端口不同时请按面板实际映射替换；标 $UNREC 的字段未能从配置读回。"
+  else
+    echo "NOTE 本条为老节点自动补档：未能自动探测公网 IP，"
+    echo "NOTE <server-ip> 与端口请按商家面板实际映射手动替换；标 $UNREC 的字段未能从配置读回。"
+  fi
 }
 
 backfill_masque() {
   CFG="$VOLTO_DIR/config.toml"
   [ -f "$CFG" ] || return 1
+  detect_public_ip || true
   LISTEN=$(toml_str "$CFG" listen)
   PORT=$(echo "$LISTEN" | sed 's/.*://')
   case "$PORT" in ''|*[!0-9]*) PORT="$UNREC" ;; esac
@@ -137,14 +212,14 @@ backfill_masque() {
     echo ""
     echo "================ 客户端配置（Surge / sing-box，老节点补档）================"
     echo "-- Surge --"
-    echo "MASQUE-01 = masque, <server-ip>, $PORT, sni=$SNI, server-cert-fingerprint-sha256=$FP, username=$USERNAME, password=$PASSWORD"
+    echo "MASQUE-01 = masque, $SERVER_HOST, $PORT, sni=$SNI, server-cert-fingerprint-sha256=$FP, username=$USERNAME, password=$PASSWORD"
     echo ""
     echo "-- sing-box outbound JSON（未真机实测）--"
     cat <<EOF
 {
   "type": "http",
   "tag": "MASQUE-01",
-  "server": "<server-ip>",
+  "server": "$SERVER_HOST",
   "server_port": $PORT,
   "username": "$USERNAME",
   "password": "$PASSWORD",
@@ -205,6 +280,7 @@ backfill_vless() {
 
 backfill_trusttunnel() {
   [ -f "$TT_DIR/vpn.toml" ] || return 1
+  detect_public_ip || true
   LISTEN=$(toml_str "$TT_DIR/vpn.toml" listen_address)
   PORT=$(echo "$LISTEN" | sed 's/.*://')
   case "$PORT" in ''|*[!0-9]*) PORT="$UNREC" ;; esac
@@ -226,10 +302,10 @@ backfill_trusttunnel() {
     echo ""
     echo "================ 客户端配置（TrustTunnel，老节点补档）================"
     echo "-- Surge --"
-    echo "TT-01 = trust-tunnel, <server-ip>, $PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP"
+    echo "TT-01 = trust-tunnel, $SERVER_HOST, $PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP"
     echo "-- Surge 可选（HTTP/3，UDP 网络好时用）--"
-    echo "TT-01-h3 = trust-tunnel, <server-ip>, $PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, h3=true"
-    echo "NOTE tt:// 深链手动导出：cd $TT_DIR && ./trusttunnel_endpoint vpn.toml hosts.toml -c $USERNAME -a <公网IP或域名>:<公网端口>"
+    echo "TT-01-h3 = trust-tunnel, $SERVER_HOST, $PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, h3=true"
+    echo "NOTE tt:// 深链手动导出：cd $TT_DIR && ./trusttunnel_endpoint vpn.toml hosts.toml -c $USERNAME -a $SERVER_HOST:<公网端口>"
     backfill_note
   } > "$TMP"
   save_backfill trusttunnel "$TMP"; RC=$?
@@ -240,6 +316,7 @@ backfill_trusttunnel() {
 backfill_hysteria2() {
   CFG="$HY2_DIR/config.yaml"
   [ -f "$CFG" ] || return 1
+  detect_public_ip || true
   LISTEN=$(sed -n 's/^listen:[[:space:]]*//p' "$CFG" | head -n 1 | tr -d '"'"'"' ')
   PORTSPEC=$(echo "$LISTEN" | sed 's/.*://')
   PASSWORD=$(awk '/^auth:/{f=1} f && /^[[:space:]]*password:/{sub(/^[[:space:]]*password:[[:space:]]*/,""); print; exit}' "$CFG")
@@ -267,20 +344,20 @@ backfill_hysteria2() {
     case "$PORTSPEC" in
       *-*)
         PSTART=$(echo "$PORTSPEC" | cut -d- -f1)
-        echo "HY2-01 = hysteria2, <server-ip>, $PSTART, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, port-hopping=\"$PORTSPEC\", port-hopping-interval=30$OBFS_SURGE"
+        echo "HY2-01 = hysteria2, $SERVER_HOST, $PSTART, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, port-hopping=\"$PORTSPEC\", port-hopping-interval=30$OBFS_SURGE"
         echo "NOTE 配置为端口跳跃段 $PORTSPEC（内部段）；公网段未记录，需整段 UDP 映射且与内部段对应。"
         echo ""
         echo "-- hysteria2:// 分享链接（未真机实测）--"
-        echo "hysteria2://$PASSWORD@<server-ip>:$PSTART/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI&mport=$PORTSPEC&mportHopInt=30$OBFS_LINK#HY2-01"
+        echo "hysteria2://$PASSWORD@$SERVER_HOST:$PSTART/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI&mport=$PORTSPEC&mportHopInt=30$OBFS_LINK#HY2-01"
         ;;
       ''|*[!0-9]*)
-        echo "HY2-01 = hysteria2, <server-ip>, $UNREC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
+        echo "HY2-01 = hysteria2, $SERVER_HOST, $UNREC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
         ;;
       *)
-        echo "HY2-01 = hysteria2, <server-ip>, $PORTSPEC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
+        echo "HY2-01 = hysteria2, $SERVER_HOST, $PORTSPEC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
         echo ""
         echo "-- hysteria2:// 分享链接（未真机实测）--"
-        echo "hysteria2://$PASSWORD@<server-ip>:$PORTSPEC/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI$OBFS_LINK#HY2-01"
+        echo "hysteria2://$PASSWORD@$SERVER_HOST:$PORTSPEC/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI$OBFS_LINK#HY2-01"
         ;;
     esac
     backfill_note
@@ -290,6 +367,8 @@ backfill_hysteria2() {
   return $RC
 }
 
+# 已有存档含占位的先自动更新填入公网 IP（探测结果缓存，补档复用）
+update_placeholder_archives
 # 已装但无存档的协议逐个补档（有存档的不动）
 [ -f "$NODES_DIR/masque.txt" ] || backfill_masque || true
 [ -f "$NODES_DIR/vless.txt" ] || backfill_vless || true
