@@ -1,5 +1,7 @@
 #!/bin/sh
-# tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP（Xray + cloudflared）/ TrustTunnel / Hysteria2 / Snell v6
+# tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP（Xray + cloudflared）/ TrustTunnel / Hysteria2
+# 另保留旧版 Snell v6（snell-forge）的清理能力：生成器已移除 Snell 入口，
+# 但此前装过的机器仍可在此检测并卸载（PROTOCOL=snell 或菜单选择）。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
@@ -25,7 +27,7 @@ label() {
     vless) echo "VLESS + XHTTP（Xray + cloudflared）" ;;
     trusttunnel) echo "TrustTunnel" ;;
     hysteria2) echo "Hysteria2" ;;
-    snell) echo "Snell v6" ;;
+    snell) echo "Snell v6（旧版清理）" ;;
   esac
 }
 # 管道运行时 stdin 是脚本本身，交互输入必须从终端读
