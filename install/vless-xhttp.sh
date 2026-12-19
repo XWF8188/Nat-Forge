@@ -1,8 +1,8 @@
 #!/bin/sh
-# masque-xhttp: VLESS + XHTTP + Cloudflare Tunnel 一键安装（独立脚本版）
+# tunnel-forge: VLESS + XHTTP + Cloudflare Tunnel 一键安装（独立脚本版）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
 #     | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
 # 参数经环境变量传入；TUNNEL_TOKEN 不进命令，未提供时运行时隐藏输入。
 # 固定版本 + SHA256 校验；独立目录 /opt/vless-xhttp 与独立服务名，不动已有服务；

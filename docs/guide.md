@@ -1,4 +1,4 @@
-# masque-xhttp 新手教程
+# tunnel-forge 新手教程
 
 一行命令在自己的 VPS 上装节点：网页生成命令，SSH 粘贴回车，装完导入客户端。
 不用在电脑装任何软件，不用把 SSH 密码告诉任何人。
@@ -13,7 +13,7 @@
   - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 已真机实测能连；sing-box 1.15+ 按 volto 官方文档输出配置、尚未真机实测（v2rayN 的 MASQUE 是另一种协议，连不上）；
     需要 UDP 端口可用，NAT 小鸡要先在商家面板做 UDP 映射。
   - **TrustTunnel**：AdGuard 的协议，TCP+UDP 同一个端口（HTTP/2 走 TCP、
-    HTTP/3 走 UDP），客户端 Surge 或官方 App；尚未真机实测。
+    HTTP/3 走 UDP），客户端 Surge 或官方 App；已真机实测连通。
     NAT 小鸡要先在商家面板做 TCP 与 UDP 两个映射。
 
 流程：
@@ -30,7 +30,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（MASQUE/VLESS 已真机实测；TrustTunnel 未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS）；TrustTunnel 官方 App（仅 TrustTunnel） |
+| 客户端 | Surge（三协议均已真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS）；TrustTunnel 官方 App（仅 TrustTunnel） |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -46,7 +46,7 @@
 
 ## 第二步：打开生成器填参数
 
-打开 https://xwf8188.github.io/masque-xhttp/ ，选协议标签。
+打开 https://xwf8188.github.io/tunnel-forge/ ，选协议标签。
 
 VLESS 逐项：
 
@@ -110,8 +110,8 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
 - **TrustTunnel 官方 App**：复制 `tt://` 深链导入（生成器填了公网 IP/域名
   才会打印；没填可按终端提示的命令手动导出）。Surge 行带 `h3=true`
   走 HTTP/3，UDP 不通时去掉 `h3=true` 改走 HTTP/2（TCP）；
-  Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 尚未真机实测，
-  连不上把终端输出与 Surge 报错发来排查。
+  Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 已真机实测连通
+  （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查。
 
 VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
 普通 GET 访问 XHTTP 路径本就返回 404，两边一致说明隧道已通。

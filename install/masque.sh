@@ -1,9 +1,9 @@
 #!/bin/sh
-# masque-xhttp: MASQUE（volto）一键安装（客户端：Surge masque 策略已真机实测 / sing-box 1.15+ http 出站 version 3 按 volto 官方文档输出、尚未真机实测；
+# tunnel-forge: MASQUE（volto）一键安装（客户端：Surge masque 策略已真机实测 / sing-box 1.15+ http 出站 version 3 按 volto 官方文档输出、尚未真机实测；
 #   v2rayN/Xray 的 masque 是 CONNECT-IP，不同协议，连不上）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh) \
 #     | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # systemd（Debian/Ubuntu）：官方安装器固定版本、不开自动更新 timer，
 #   安装器自带 release 签名 + SHA256SUMS 校验，先下载到文件再运行。

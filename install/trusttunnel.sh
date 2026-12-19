@@ -1,10 +1,10 @@
 #!/bin/sh
-# masque-xhttp: TrustTunnel（AdGuard）一键安装
+# tunnel-forge: TrustTunnel（AdGuard）一键安装
 # 客户端：Surge trust-tunnel 策略（h3=true 走 HTTP/3，UDP 转发 Surge 不支持）；
-#   官方 tt:// 深链（TrustTunnel App / CLI 客户端）。尚未真机实测。
+#   官方 tt:// 深链（TrustTunnel App / CLI 客户端）。已真机实测连通。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh) \
 #     | env NODE_NAME='TT-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # 官方 endpoint 预编译包为静态链接（static-pie），Alpine/OpenRC 与
 # Debian/Ubuntu systemd 都可跑。固定版本 + SHA256 校验，自签证书，
@@ -203,7 +203,7 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
   cat > "/etc/systemd/system/$SERVICE.service" <<EOS
 [Unit]
-Description=TrustTunnel endpoint (masque-xhttp)
+Description=TrustTunnel endpoint (tunnel-forge)
 After=network-online.target
 Wants=network-online.target
 
@@ -226,7 +226,7 @@ elif command -v rc-service >/dev/null 2>&1; then
   cat > "/etc/init.d/$SERVICE" <<EOS
 #!/sbin/openrc-run
 name="$SERVICE"
-description="TrustTunnel endpoint (masque-xhttp)"
+description="TrustTunnel endpoint (tunnel-forge)"
 command="$INSTALL_DIR/trusttunnel_endpoint"
 command_args="vpn.toml hosts.toml --logfile /var/log/trusttunnel-xhttp.log"
 command_user="$RUN_USER:$RUN_GROUP"
@@ -279,7 +279,7 @@ rm -rf /tmp/trusttunnel-dl
 FINGERPRINT=$(openssl x509 -in certs/cert.pem -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
 HOST_OUT="${SERVER_HOST:-<server-ip>}"
 echo ""
-echo "================ 客户端配置（TrustTunnel，尚未真机实测）================"
+echo "================ 客户端配置（TrustTunnel）================"
 echo "-- Surge --"
 echo "$NODE_NAME = trust-tunnel, $HOST_OUT, $PUBLIC_PORT, username=$USERNAME, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FINGERPRINT, h3=true"
 echo "NOTE h3=true 走 HTTP/3（UDP）；UDP 不通时去掉 h3=true 改走 HTTP/2（TCP）。Surge 的 TrustTunnel 不支持 UDP 转发。"

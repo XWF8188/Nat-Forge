@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>masque-xhttp — 一行命令装节点</title>
+<title>tunnel-forge — 一行命令装节点</title>
 <meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP / TrustTunnel 节点。全平台客户端，敏感 token 不进命令。">
 <style>
   :root{--bg:#fbfdfc;--surface:#fff;--header:#eff8f2;--ink:#17352a;--muted:#557065;
@@ -61,10 +61,10 @@
 </head>
 <body>
 <header>
-  <h1>masque-xhttp</h1>
+  <h1>tunnel-forge</h1>
   <p class="tagline">选协议、填参数，生成<strong>一行 SSH 命令</strong>，粘贴到 VPS 终端回车就装好节点。</p>
   <p class="en">Pick a protocol, fill the form, paste one generated command into your VPS terminal.
-    MASQUE (Surge tested on real hardware / sing-box output not yet tested), VLESS + XHTTP via Cloudflare Tunnel (all platforms), and TrustTunnel (Surge / official app, not yet tested on real hardware). Secrets never enter the command.</p>
+    MASQUE (Surge tested on real hardware / sing-box output not yet tested), VLESS + XHTTP via Cloudflare Tunnel (all platforms), and TrustTunnel (Surge / official app, tested on real hardware). Secrets never enter the command.</p>
 </header>
 <main>
 <section>
@@ -86,7 +86,7 @@
       <strong>MASQUE</strong><span>volto · HTTP/3 UDP · Surge 真机实测 / sing-box 输出未真机实测</span>
     </button>
     <button class="tab" id="tab-trusttunnel" role="tab" aria-selected="false">
-      <strong>TrustTunnel</strong><span>AdGuard · TCP+UDP 同端口 · Surge / 官方 App · 未真机实测</span>
+      <strong>TrustTunnel</strong><span>AdGuard · TCP+UDP 同端口 · Surge / 官方 App · 真机实测</span>
     </button>
   </div>
 
@@ -183,7 +183,7 @@
   <pre><code id="uninstall-cmd"></code></pre>
   <div class="actions">
     <button class="btn" id="copy-uninstall" type="button">复制卸载命令</button>
-    <a class="btn ghost" href="https://github.com/XWF8188/masque-xhttp/blob/main/install/uninstall.sh"
+    <a class="btn ghost" href="https://github.com/XWF8188/tunnel-forge/blob/main/install/uninstall.sh"
       target="_blank" rel="noopener">先看卸载脚本源码</a>
     <span class="muted" id="copied-uninstall" hidden>已复制，去 VPS 终端粘贴回车。</span>
   </div>
@@ -196,22 +196,22 @@
     <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
     <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
-    <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；尚未真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
+    <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；✅ 真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
   </table>
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
-    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持（TrustTunnel 官方包为静态链接，Alpine 可跑，未真机实测）。
+    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持（TrustTunnel 官方包为静态链接，已在 arm64 Alpine 容器真机实测）。
     详细步骤见
-    <a href="https://github.com/XWF8188/masque-xhttp/blob/main/docs/guide.md">新手教程</a>。</p>
+    <a href="https://github.com/XWF8188/tunnel-forge/blob/main/docs/guide.md">新手教程</a>。</p>
 </section>
 </main>
 <footer>
-  <p><a href="https://github.com/XWF8188/masque-xhttp">GitHub 仓库</a> · MIT ·
+  <p><a href="https://github.com/XWF8188/tunnel-forge">GitHub 仓库</a> · MIT ·
     通用部署工具，请仅在你拥有或获授权管理的服务器上使用，并遵守所在地区法律法规。</p>
 </footer>
 <script>
 "use strict";
 /* === generator-logic-start（tests 抽取此段验证拼接与转义）=== */
-var RAW = "https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/";
+var RAW = "https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/";
 function shellQuote(v) {
   return "'" + String(v).replace(/'/g, "'\\''") + "'";
 }
@@ -281,7 +281,7 @@ function render() {
     });
   }
   $("cmd").textContent = cmd;
-  $("src").href = "https://github.com/XWF8188/masque-xhttp/blob/main/install/" + script;
+  $("src").href = "https://github.com/XWF8188/tunnel-forge/blob/main/install/" + script;
   $("copied").hidden = true;
 }
 function select(p) {

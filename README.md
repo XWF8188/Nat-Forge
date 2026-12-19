@@ -1,6 +1,6 @@
-# masque-xhttp
+# tunnel-forge
 
-> **English summary:** masque-xhttp is a one-line-command node installer.
+> **English summary:** tunnel-forge is a one-line-command node installer.
 > Pick a protocol on the generator page, fill a few parameters, paste the
 > generated command into your VPS terminal, and it installs MASQUE
 > (volto, HTTP/3, Surge), VLESS + XHTTP behind a Cloudflare Tunnel
@@ -12,7 +12,7 @@
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
 不用在电脑装任何依赖，不用把 SSH 密码交给任何人。
 
-**生成器：https://xwf8188.github.io/masque-xhttp/**
+**生成器：https://xwf8188.github.io/tunnel-forge/**
 新手先看 [docs/guide.md](docs/guide.md) 详细教程。
 
 ## 快速开始
@@ -21,18 +21,18 @@
 
 ```bash
 # VLESS + XHTTP（经 Cloudflare Tunnel；token 运行时隐藏输入）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
 
 # MASQUE（volto，Surge 已真机实测 / sing-box 输出未真机实测；密码服务器自动生成）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh) \
   | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
-# TrustTunnel（AdGuard，TCP+UDP 同端口；Surge / 官方 App，未真机实测；密码服务器自动生成）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh) \
+# TrustTunnel（AdGuard，TCP+UDP 同端口；Surge / 官方 App，已真机实测；密码服务器自动生成）
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh) \
   | env NODE_NAME='TT-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 ```
 
@@ -44,8 +44,8 @@
 
 ```bash
 # PROTOCOL=masque / vless / trusttunnel / all；运行后列清单，输入 yes 才执行
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) \
   | env PROTOCOL=all sh
 ```
 
@@ -67,7 +67,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 |---|---|---|---|
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
-| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（h3=true；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；尚未真机实测 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
+| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（h3=true；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 
@@ -79,7 +79,7 @@ MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 | Clash/Mihomo | 未验证 | 不承诺能连 |
 
 服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，三个协议都支持。
-TrustTunnel 官方预编译包为静态链接（static-pie），Alpine 可跑（未真机实测）；
+TrustTunnel 官方预编译包为静态链接（static-pie），已在 arm64 Alpine 容器真机实测连通；
 独立目录 `/opt/trusttunnel-xhttp`、服务名 `trusttunnel-xhttp`，不碰官方默认实例。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
 （官方静态二进制 + 自签证书 + OpenRC 服务）。
@@ -144,10 +144,8 @@ TrustTunnel（`install/trusttunnel.sh`）：
 - VLESS 的分享链接 / Clash / sing-box 输出为实验性：xhttp transport 与
   VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异，
   Surge 行经实测。
-- TrustTunnel 尚未真机实测：脚本逻辑（下载校验、配置、服务、启动验证）
-  按官方 CONFIGURATION.md 与 Surge 手册编写，endpoint 本地试运行可监听
-  TCP+UDP 并导出 tt://；Surge 连通性待实测。Surge 的 TrustTunnel
-  不支持 UDP 转发（h3=true 只是隧道本身走 HTTP/3）。
+- TrustTunnel 已真机实测连通（arm64 Alpine 容器，生成器安装）。
+  Surge 的 TrustTunnel 不支持 UDP 转发（h3=true 只是隧道本身走 HTTP/3）。
 
 ## 合规声明
 

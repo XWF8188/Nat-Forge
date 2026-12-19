@@ -1,8 +1,8 @@
 #!/bin/sh
-# masque-xhttp: 卸载 MASQUE（volto）/ VLESS+XHTTP（Xray + cloudflared）/ TrustTunnel
+# tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP（Xray + cloudflared）/ TrustTunnel
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) \
 #     | env PROTOCOL=masque sh
 # PROTOCOL=masque|vless|trusttunnel|all（环境变量或第一个参数都可，默认 all）。
 # 删前列出清单并在终端确认（输入 yes 才执行）；FORCE=1 跳过确认。

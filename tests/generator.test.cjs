@@ -20,8 +20,8 @@ let cmd = buildCommand("vless-xhttp.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh)" +
     " | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT='10000'" +
     " XHTTP_PATH='/xhttp-abc123' CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
 );
@@ -42,8 +42,8 @@ assert(!/[^'] ; rm/.test(cmd.replace(/'\\''/g, "")), "疑似未转义注入");
 for (const p of ["masque", "vless", "trusttunnel", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
-    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh" +
-      " || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/uninstall.sh)" +
+    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
+      " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh)" +
       " | env PROTOCOL='" + p + "' sh"
   );
 }
@@ -58,8 +58,8 @@ cmd = buildCommand("trusttunnel.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/trusttunnel.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh)" +
     " | env NODE_NAME='TT-01' USERNAME='surge' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
     " SERVER_HOST='203.0.113.10' sh"
 );
