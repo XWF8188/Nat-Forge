@@ -7,6 +7,8 @@
 # 指定协议（非交互）：| env PROTOCOL=masque sh   # masque|vless|trusttunnel|hysteria2|all，参数形式也可
 # 删前列出清单并在终端确认（输入 yes 才执行）；FORCE=1 跳过确认。
 # 只删本项目安装的文件与服务，绝不碰其他实例（如 /root/agsbx）。
+# 对应协议的节点信息存档（/etc/tunnel-forge/nodes/<协议>.txt）同步删除；
+# 机器级统一短码（/etc/tunnel-forge/code）还有其他协议时保留，全部卸完才删。
 # Cloudflare Tunnel 与 NAT 端口映射不在服务器上，需自行去后台删除。
 set -u
 
@@ -44,6 +46,10 @@ detect_installed() {
   if [ -e /opt/trusttunnel-xhttp ] || [ -e /etc/init.d/trusttunnel-xhttp ] || \
      [ -e /etc/systemd/system/trusttunnel-xhttp.service ]; then
     INSTALLED="$INSTALLED trusttunnel"
+  fi
+  if [ -e /opt/hysteria2-forge ] || [ -e /etc/init.d/hysteria2-forge ] || \
+     [ -e /etc/systemd/system/hysteria2-forge.service ]; then
+    INSTALLED="$INSTALLED hysteria2"
   fi
   INSTALLED=$(echo $INSTALLED)
 }
@@ -133,12 +139,45 @@ if has trusttunnel; then
   PATHS="$PATHS /opt/trusttunnel-xhttp /var/log/trusttunnel-xhttp.log /run/trusttunnel-xhttp.pid /tmp/trusttunnel-dl"
 fi
 
+# 节点信息存档：/etc/tunnel-forge/nodes/<协议>.txt（旧版为 <短码>.txt，首行标记协议），
+# 选中协议的同步删除。机器级统一短码 /etc/tunnel-forge/code：
+# 删完选中协议后若还有其他协议存档则保留，全部卸完才连短码一起删。
+TF_BASE="${TF_BASE_DIR:-/etc/tunnel-forge}"
+NODE_FILES=""
+REMAINING_NODES=0
+if [ -d "$TF_BASE/nodes" ]; then
+  for f in "$TF_BASE/nodes"/*.txt; do
+    [ -f "$f" ] || continue
+    NP=$(sed -n '1s/^# tunnel-forge protocol=\([a-z0-9]*\).*/\1/p' "$f" 2>/dev/null)
+    [ -n "$NP" ] || NP=$(basename "$f" .txt)
+    if has "$NP"; then
+      NODE_FILES="$NODE_FILES $f"
+    else
+      REMAINING_NODES=$((REMAINING_NODES + 1))
+    fi
+  done
+fi
+NODE_FILES=$(echo $NODE_FILES)
+DELETE_CODE=""
+if [ "$REMAINING_NODES" -eq 0 ] && [ -f "$TF_BASE/code" ]; then
+  DELETE_CODE="$TF_BASE/code"
+fi
+
 echo "==UNINSTALL PLAN== 将卸载:$SELECTED_NAMES"
 echo "将停止并禁用服务:$SERVICES"
 echo "将删除以下路径（不存在的跳过）:"
 for p in $PATHS; do
   if [ -e "$p" ] || [ -L "$p" ]; then echo "  $p"; else echo "  $p（不存在，跳过）"; fi
 done
+if [ -n "$NODE_FILES" ]; then
+  echo "将删除节点信息存档（含密码）:"
+  for f in $NODE_FILES; do echo "  $f"; done
+fi
+if [ -n "$DELETE_CODE" ]; then
+  echo "全部协议卸完，将删除机器级统一短码文件: $DELETE_CODE"
+elif [ -f "$TF_BASE/code" ]; then
+  echo "机器级统一短码保留（还有其他协议节点信息）: $TF_BASE/code"
+fi
 if has masque; then
   echo "将删除系统用户/组: volto（不存在或删不掉不中断）"
 fi
@@ -184,6 +223,15 @@ for p in $PATHS; do
     echo "跳过（不存在）: $p"
   fi
 done
+
+for f in $NODE_FILES; do
+  rm -f "$f" && echo "已删除节点信息: $f" || echo "WARN 节点信息删除失败: $f（手动 rm）"
+done
+if [ -n "$DELETE_CODE" ]; then
+  rm -f "$DELETE_CODE" && echo "已删除统一短码: $DELETE_CODE" || echo "WARN 短码删除失败: $DELETE_CODE（手动 rm）"
+fi
+# 存档目录空了就一并清掉（还有其他协议节点/短码时保留）
+rmdir "$TF_BASE/nodes" "$TF_BASE" 2>/dev/null || true
 
 if command -v systemctl >/dev/null; then
   systemctl daemon-reload >/dev/null 2>&1 || true
@@ -240,6 +288,12 @@ done
 for p in $PATHS; do
   if [ -e "$p" ]; then echo "WARN 路径仍存在: $p"; RESIDUAL=1; fi
 done
+for f in $NODE_FILES; do
+  if [ -e "$f" ]; then echo "WARN 节点信息仍存在: $f"; RESIDUAL=1; fi
+done
+if [ -n "$DELETE_CODE" ] && [ -e "$DELETE_CODE" ]; then
+  echo "WARN 统一短码仍存在: $DELETE_CODE"; RESIDUAL=1
+fi
 [ "$RESIDUAL" -eq 0 ] && echo "无残留：相关进程与路径已清干净。"
 echo "提醒：Cloudflare Tunnel 请去 Zero Trust 后台删除；NAT 端口映射请去商家面板删除。"
 echo "UNINSTALL_DONE"

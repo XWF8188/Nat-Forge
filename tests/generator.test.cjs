@@ -6,8 +6,8 @@ const assert = require("assert");
 const html = fs.readFileSync(path.join(__dirname, "..", "site", "index.html"), "utf8");
 const m = html.match(/\/\* === generator-logic-start[\s\S]*?=== generator-logic-end === \*\//);
 assert(m, "index.html 里找不到 generator-logic 段");
-const { buildCommand, buildUninstallCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS } = new Function(
-  m[0] + "\nreturn { buildCommand, buildUninstallCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS };"
+const { buildCommand, buildUninstallCommand, buildInfoCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS } = new Function(
+  m[0] + "\nreturn { buildCommand, buildUninstallCommand, buildInfoCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS };"
 )();
 
 // 基本拼接
@@ -51,6 +51,21 @@ for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "all"]) {
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
       " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh)" +
       " | env PROTOCOL='" + p + "' sh"
+  );
+}
+
+// 查看节点信息命令：无参 = 菜单，带统一短码打印全部 / 协议名只看单个，带 wget 兜底
+assert.strictEqual(
+  buildInfoCommand(),
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh"
+);
+for (const c of ["tf-a1b2c3", "all", "masque"]) {
+  assert.strictEqual(
+    buildInfoCommand(c),
+    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
+      " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh)" +
+      " | env CODE='" + c + "' sh"
   );
 }
 

@@ -31,6 +31,60 @@ SERVER_HOST="${SERVER_HOST:-}"
 SNI="${SNI:-trusttunnel.internal}"
 
 die() { echo "ERROR $1" >&2; exit "${2:-1}"; }
+
+# 节点信息存档：客户端配置全文按协议存到 /etc/tunnel-forge/nodes/<协议>.txt（0600，
+# 含密码，只存本机）。短码是机器级统一的：首次安装任一协议时生成并存
+# /etc/tunnel-forge/code（0600），之后装其他协议复用同一个短码；
+# 用 info.sh 输这个短码即可查看本机全部协议的节点信息。存档失败不中断安装。
+tf_save_node() { # tf_save_node <协议> <存有节点信息全文的临时文件>
+  TF_BASE="${TF_BASE_DIR:-/etc/tunnel-forge}"
+  TF_DIR="$TF_BASE/nodes"
+  if ! mkdir -p "$TF_DIR" 2>/dev/null; then
+    echo "NOTE 节点信息存档失败（建不了 $TF_DIR），不影响节点使用，请自己保存上面配置。"
+    return 0
+  fi
+  chmod 700 "$TF_BASE" "$TF_DIR" 2>/dev/null || true
+  TF_CODE=""
+  if [ -f "$TF_BASE/code" ]; then
+    TF_CODE=$(head -n 1 "$TF_BASE/code" 2>/dev/null | tr -d ' \t\r')
+    case "$TF_CODE" in
+      tf-[a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9][a-z0-9]) ;;
+      *) TF_CODE="" ;;
+    esac
+  fi
+  if [ -z "$TF_CODE" ]; then
+    TF_SUFFIX=$(tr -dc 'a-z0-9' < /dev/urandom 2>/dev/null | head -c 6)
+    [ "${#TF_SUFFIX}" -eq 6 ] || TF_SUFFIX=$(printf '%06x' "$(od -An -tu4 -N4 /dev/urandom 2>/dev/null | tr -d ' ')" | cut -c1-6)
+    if [ -n "$TF_SUFFIX" ]; then
+      TF_CODE="tf-$TF_SUFFIX"
+      TF_CODE_TMP="$TF_BASE/.code.tmp"
+      if ( umask 077; printf '%s\n' "$TF_CODE" > "$TF_CODE_TMP" ) 2>/dev/null \
+         && chmod 600 "$TF_CODE_TMP" && mv "$TF_CODE_TMP" "$TF_BASE/code"; then
+        :
+      else
+        rm -f "$TF_CODE_TMP" 2>/dev/null || true
+        echo "NOTE 节点信息存档失败（短码文件写不了），不影响节点使用，请自己保存上面配置。"
+        return 0
+      fi
+    else
+      echo "NOTE 节点信息存档失败（短码生成失败），不影响节点使用，请自己保存上面配置。"
+      return 0
+    fi
+  fi
+  TF_TMP="$TF_DIR/.$1.tmp"
+  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
+     && chmod 600 "$TF_TMP" && mv "$TF_TMP" "$TF_DIR/$1.txt"; then
+    echo ""
+    echo "节点信息已保存，本机统一短码: $TF_CODE（全部协议共用这一个短码）"
+    echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或生成器「查看节点信息」区复制）："
+    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | env CODE=$TF_CODE sh"
+    echo "NOTE 节点信息含密码，只存在本机 $TF_DIR/$1.txt（0600），别外发。"
+  else
+    rm -f "$TF_TMP" 2>/dev/null || true
+    echo "NOTE 节点信息存档失败，不影响节点使用，请自己保存上面配置。"
+  fi
+}
+
 [ "$(id -u)" -eq 0 ] || die "需要 root 运行（sudo sh 或先 sudo -i）" 2
 for p in "$PUBLIC_PORT" "$INTERNAL_PORT"; do
   case "$p" in ''|*[!0-9]*) die "端口必须是数字: $p" 2;; esac
@@ -278,6 +332,7 @@ rm -rf /tmp/trusttunnel-dl
 
 FINGERPRINT=$(openssl x509 -in certs/cert.pem -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
 HOST_OUT="${SERVER_HOST:-<server-ip>}"
+print_client_config() {
 echo ""
 echo "================ 客户端配置（TrustTunnel）================"
 echo "-- Surge --"
@@ -296,6 +351,11 @@ else
   echo "NOTE 上面 <server-ip> 换成你的 VPS 公网 IP 或域名（生成器里填 SERVER_HOST 可自动带上并导出 tt:// 深链）。"
   echo "NOTE tt:// 深链手动导出：cd $INSTALL_DIR && ./trusttunnel_endpoint vpn.toml hosts.toml -c $USERNAME -a <公网IP或域名>:$PUBLIC_PORT"
 fi
+}
+TF_NODE_TMP=$(mktemp /tmp/tf-node.XXXXXX)
+print_client_config | tee "$TF_NODE_TMP"
+tf_save_node trusttunnel "$TF_NODE_TMP"
+rm -f "$TF_NODE_TMP"
 unset PASSWORD
 echo ""
 echo "NOTE 证书指纹是唯一信任锚，原样保留，不要用 skip-cert-verify 代替；"

@@ -44,7 +44,27 @@
 #   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
 ```
 
-命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget。装完终端直接打印客户端配置，导入测速即可。
+命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget。装完终端直接打印客户端配置并给出本机统一短码（见下「查看节点信息」），导入测速即可。
+
+## 查看节点信息（短码）
+
+短码是**机器级统一**的：一台机器全部协议共用同一个短码（形如 `tf-a1b2c3`），
+首次安装任一协议时生成并存到 `/etc/tunnel-forge/code`（权限 0600），
+之后装其他协议复用同一短码；每个协议的客户端配置全文按协议存到
+`/etc/tunnel-forge/nodes/<协议>.txt`（0600，含密码）。以后忘了配置，
+在服务器 SSH 里运行：
+
+```bash
+# 菜单选择：全部协议一起看，或只看单个协议（q 退出）
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh
+# 输统一短码打印本机全部协议节点信息：末尾 | sh 改成 | env CODE=tf-a1b2c3 sh
+# 只看单个协议：| env CODE=masque sh（CODE=all 同全部）
+```
+
+生成器页面也有「查看节点信息」区可复制命令。节点信息含密码/密钥，
+只存在服务器本机，别外发。卸载某协议时其节点存档同步删除，
+统一短码在还有其他协议时保留、全部卸完才删。
 
 ## 卸载
 

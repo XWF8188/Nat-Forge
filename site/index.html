@@ -244,7 +244,7 @@
     </div>
   </form>
   </div>
-  <aside class="generator-side" aria-label="生成的命令与卸载">
+  <aside class="generator-side" aria-label="生成的命令、查看节点信息与卸载">
     <div class="side-card command-card">
     <h3>生成的一行命令</h3>
       <pre><code id="cmd"></code></pre>
@@ -255,6 +255,21 @@
       </div>
       <p class="hint">命令里没有密码和 token：MASQUE 密码服务器自动生成，Tunnel token 运行时隐藏输入。
         不放心 <code>curl | sh</code> 就先点「先看脚本源码」审一遍，脚本固定版本并校验下载文件。</p>
+    </div>
+    <div class="side-card info-card">
+    <h2>查看节点信息</h2>
+    <p>装完忘了配置？短码是机器级统一的：一台机器全部协议共用同一个短码（如 <code>tf-a1b2c3</code>），
+        首次安装时生成、之后装其他协议复用。复制下面一条命令去 VPS 终端粘贴回车，
+        菜单选全部一起看或只看单个协议；记得统一短码也可直接查：
+        把命令末尾 <code>| sh</code> 改成 <code>| env CODE=tf-a1b2c3 sh</code> 打印全部协议节点信息
+        （只看单个：<code>CODE=masque</code>）。节点信息含密码，只存在服务器本机，别外发。</p>
+      <pre><code id="info-cmd"></code></pre>
+      <div class="actions">
+        <button class="btn" id="copy-info" type="button">复制查看命令</button>
+        <a class="btn ghost" href="https://github.com/XWF8188/tunnel-forge/blob/main/install/info.sh"
+          target="_blank" rel="noopener">先看查看脚本源码</a>
+        <span class="muted" id="copied-info" hidden>已复制，去 VPS 终端粘贴回车，按菜单选择。</span>
+      </div>
     </div>
     <div class="side-card uninstall-card">
     <h2>卸载</h2>
@@ -342,6 +357,12 @@ function buildCommand(script, env) {
   var url = RAW + script;
   var tail = parts.length ? "env " + parts.join(" ") + " sh" : "sh";
   return "(curl -fsSL " + url + " || wget -qO- " + url + ") | " + tail;
+}
+function buildInfoCommand(code) {
+  // 无参 = 菜单（全部/单个协议）；带参 = 统一短码打印全部，或协议名/all
+  return code
+    ? buildCommand("info.sh", { CODE: code })
+    : buildCommand("info.sh", {});
 }
 function buildUninstallCommand(protocol) {
   // 无参 = 自适应：脚本检测已装协议后在终端列菜单选择；带参 = 指定协议非交互
@@ -493,6 +514,19 @@ $("copy").addEventListener("click", function () {
 });
 render();
 
+$("info-cmd").textContent = buildInfoCommand();
+$("copy-info").addEventListener("click", function () {
+  var text = $("info-cmd").textContent;
+  function done() { $("copied-info").hidden = false; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, done);
+  } else {
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand("copy"); } catch (e) {}
+    ta.remove(); done();
+  }
+});
 $("uninstall-cmd").textContent = buildUninstallCommand();
 $("copy-uninstall").addEventListener("click", function () {
   var text = $("uninstall-cmd").textContent;
