@@ -90,4 +90,18 @@ assert.strictEqual(byId.vless.group, "tcp");
 assert.strictEqual(byId.trusttunnel.group, "udp");
 assert(byId.trusttunnel.transport.includes("双栈") && byId.trusttunnel.dual);
 
+// 自适应布局钩子：桌面左右分栏 + 右侧 sticky，协议卡自动换行，手机两列紧凑卡
+for (const hook of [
+  'class="generator-layout"',
+  'class="generator-main"',
+  'class="generator-side"',
+  "grid-template-columns:repeat(auto-fit,minmax(12rem,1fr))",
+  "position:sticky",
+  "grid-template-columns:repeat(2,minmax(0,1fr))",
+]) {
+  assert(html.includes(hook), "缺少自适应布局钩子: " + hook);
+}
+// 生成器在三步说明之前，打开页面先看到选协议与命令
+assert(html.indexOf('class="generator-section"') < html.indexOf('class="steps-section"'));
+
 console.log("generator tests PASS");
