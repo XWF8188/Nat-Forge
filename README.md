@@ -40,13 +40,15 @@
 
 ## 卸载
 
-生成器页面有「卸载」区，选协议复制一行命令即可；手动拼也可以：
+生成器页面有「卸载」区，复制一条命令即可；手动拼也可以：
 
 ```bash
-# PROTOCOL=masque / vless / trusttunnel / all；运行后列清单，输入 yes 才执行
+# 自适应：自动检测本机已装协议，终端列菜单选择（单选/多选如 1,3 / all / q），
+# 选完列清单，输入 yes 才执行；一个都没装会提示退出
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) \
-  | env PROTOCOL=all sh
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
+# 可选：跳过菜单指定协议，把末尾 | sh 改成 | env PROTOCOL=masque sh
+# （PROTOCOL=masque / vless / trusttunnel / all）
 ```
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、

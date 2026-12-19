@@ -164,29 +164,19 @@
 
 <section>
   <h2>卸载</h2>
-  <p>装了想删干净，用下面的一行命令。运行后先列出将删清单，输入 <code>yes</code> 才执行；
+  <p>装了想删干净，复制下面一条命令去 VPS 终端粘贴回车。脚本会自动检测本机装了哪些协议，
+    列菜单让你选（单选、多选如 <code>1,3</code>、<code>all</code> 全删、<code>q</code> 退出），
+    选完先列将删清单，输入 <code>yes</code> 才执行；不用重填任何参数，
     只删本项目装的服务与文件，不碰其他实例。Cloudflare Tunnel 与 NAT 端口映射需去各自后台删。</p>
-  <div class="tabs" role="tablist">
-    <button class="tab" id="tab-uninstall-masque" role="tab" aria-selected="false">
-      <strong>卸载 MASQUE</strong><span>停 volto，删程序、配置、日志与用户</span>
-    </button>
-    <button class="tab" id="tab-uninstall-vless" role="tab" aria-selected="false">
-      <strong>卸载 VLESS</strong><span>停 Xray 与 cloudflared，删 /opt/vless-xhttp</span>
-    </button>
-    <button class="tab" id="tab-uninstall-trusttunnel" role="tab" aria-selected="false">
-      <strong>卸载 TrustTunnel</strong><span>停 endpoint，删 /opt/trusttunnel-xhttp</span>
-    </button>
-    <button class="tab" id="tab-uninstall-all" role="tab" aria-selected="true">
-      <strong>全部卸载</strong><span>三个协议一起删干净</span>
-    </button>
-  </div>
   <pre><code id="uninstall-cmd"></code></pre>
   <div class="actions">
     <button class="btn" id="copy-uninstall" type="button">复制卸载命令</button>
     <a class="btn ghost" href="https://github.com/XWF8188/tunnel-forge/blob/main/install/uninstall.sh"
       target="_blank" rel="noopener">先看卸载脚本源码</a>
-    <span class="muted" id="copied-uninstall" hidden>已复制，去 VPS 终端粘贴回车。</span>
+    <span class="muted" id="copied-uninstall" hidden>已复制，去 VPS 终端粘贴回车，按菜单选择。</span>
   </div>
+  <p class="hint">想跳过菜单直接指定协议（可选）：把命令末尾的 <code>| sh</code> 改成
+    <code>| env PROTOCOL=masque sh</code>（可选 <code>vless</code> / <code>trusttunnel</code> / <code>all</code>）。</p>
 </section>
 
 <section>
@@ -223,10 +213,14 @@ function buildCommand(script, env) {
     parts.push(k + "=" + shellQuote(v));
   });
   var url = RAW + script;
-  return "(curl -fsSL " + url + " || wget -qO- " + url + ") | env " + parts.join(" ") + " sh";
+  var tail = parts.length ? "env " + parts.join(" ") + " sh" : "sh";
+  return "(curl -fsSL " + url + " || wget -qO- " + url + ") | " + tail;
 }
 function buildUninstallCommand(protocol) {
-  return buildCommand("uninstall.sh", { PROTOCOL: protocol });
+  // 无参 = 自适应：脚本检测已装协议后在终端列菜单选择；带参 = 指定协议非交互
+  return protocol
+    ? buildCommand("uninstall.sh", { PROTOCOL: protocol })
+    : buildCommand("uninstall.sh", {});
 }
 function randomHex(bytes) {
   var a = new Uint8Array(bytes);
@@ -314,19 +308,7 @@ $("copy").addEventListener("click", function () {
 });
 render();
 
-var uninstallProto = "all";
-function renderUninstall() {
-  ["masque", "vless", "trusttunnel", "all"].forEach(function (p) {
-    $("tab-uninstall-" + p).setAttribute("aria-selected", p === uninstallProto);
-  });
-  $("uninstall-cmd").textContent = buildUninstallCommand(uninstallProto);
-  $("copied-uninstall").hidden = true;
-}
-["masque", "vless", "trusttunnel", "all"].forEach(function (p) {
-  $("tab-uninstall-" + p).addEventListener("click", function () {
-    uninstallProto = p; renderUninstall();
-  });
-});
+$("uninstall-cmd").textContent = buildUninstallCommand();
 $("copy-uninstall").addEventListener("click", function () {
   var text = $("uninstall-cmd").textContent;
   function done() { $("copied-uninstall").hidden = false; }
@@ -339,7 +321,6 @@ $("copy-uninstall").addEventListener("click", function () {
     ta.remove(); done();
   }
 });
-renderUninstall();
 </script>
 </body>
 </html>

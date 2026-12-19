@@ -2,34 +2,118 @@
 # tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP（Xray + cloudflared）/ TrustTunnel
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) \
-#     | env PROTOCOL=masque sh
-# PROTOCOL=masque|vless|trusttunnel|all（环境变量或第一个参数都可，默认 all）。
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
+# 不带参数：自动检测本机已装的协议，列菜单在终端里选（单选/多选如 1,3 / all / q 退出）。
+# 指定协议（非交互）：| env PROTOCOL=masque sh   # masque|vless|trusttunnel|all，参数形式也可
 # 删前列出清单并在终端确认（输入 yes 才执行）；FORCE=1 跳过确认。
 # 只删本项目安装的文件与服务，绝不碰其他实例（如 /root/agsbx）。
 # Cloudflare Tunnel 与 NAT 端口映射不在服务器上，需自行去后台删除。
 set -u
 
-PROTOCOL="${1:-${PROTOCOL:-all}}"
-case "$PROTOCOL" in
-  masque|vless|trusttunnel|all) ;;
-  *) echo "ERROR PROTOCOL 只能是 masque / vless / trusttunnel / all，收到: $PROTOCOL" >&2; exit 2 ;;
-esac
-
 if [ "$(id -u)" -ne 0 ]; then
   echo "ERROR 需要 root 运行（sudo sh 或先 sudo -i）" >&2; exit 2
 fi
 
+# SELECTED 是空格分隔的待卸载协议集合，如 "masque trusttunnel"
+SELECTED=""
+has() { case " $SELECTED " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+label() {
+  case "$1" in
+    masque) echo "MASQUE（volto）" ;;
+    vless) echo "VLESS + XHTTP（Xray + cloudflared）" ;;
+    trusttunnel) echo "TrustTunnel" ;;
+  esac
+}
+# 管道运行时 stdin 是脚本本身，交互输入必须从终端读
+read_tty() {
+  if [ -r /dev/tty ]; then IFS= read -r REPLY < /dev/tty; else return 1; fi
+}
+
+# 检测已装协议：按本项目安装目录/服务文件判断，没装的不进菜单
+detect_installed() {
+  INSTALLED=""
+  if [ -e /etc/volto ] || [ -e /usr/local/bin/volto ] || \
+     [ -e /etc/init.d/volto ] || [ -e /etc/systemd/system/volto.service ]; then
+    INSTALLED="$INSTALLED masque"
+  fi
+  if [ -e /opt/vless-xhttp ] || [ -e /etc/init.d/vless-xhttp ] || \
+     [ -e /etc/systemd/system/vless-xhttp.service ]; then
+    INSTALLED="$INSTALLED vless"
+  fi
+  if [ -e /opt/trusttunnel-xhttp ] || [ -e /etc/init.d/trusttunnel-xhttp ] || \
+     [ -e /etc/systemd/system/trusttunnel-xhttp.service ]; then
+    INSTALLED="$INSTALLED trusttunnel"
+  fi
+  INSTALLED=$(echo $INSTALLED)
+}
+
+PROTOCOL="${1:-${PROTOCOL:-}}"
+if [ -n "$PROTOCOL" ]; then
+  case "$PROTOCOL" in
+    masque|vless|trusttunnel) SELECTED="$PROTOCOL" ;;
+    all) SELECTED="masque vless trusttunnel" ;;
+    *) echo "ERROR PROTOCOL 只能是 masque / vless / trusttunnel / all，收到: $PROTOCOL" >&2; exit 2 ;;
+  esac
+else
+  # 自适应交互：检测已装 -> 菜单选择
+  detect_installed
+  if [ -z "$INSTALLED" ]; then
+    echo "未检测到本项目安装的协议（MASQUE / VLESS / TrustTunnel 都没装），无需卸载。"
+    exit 0
+  fi
+  if [ ! -r /dev/tty ]; then
+    echo "ERROR 当前没有可交互的终端。请在 SSH 终端里运行，或指定协议：env PROTOCOL=masque|vless|trusttunnel|all" >&2
+    exit 2
+  fi
+  while :; do
+    echo "检测到本机已安装以下协议，选择要卸载的："
+    i=0
+    for p in $INSTALLED; do
+      i=$((i + 1))
+      echo "  $i) $(label "$p")"
+    done
+    echo "  all) 全部卸载（上面列出的）"
+    echo "  q) 退出，什么都不删"
+    printf '输入编号（多选如 1,3）: '
+    read_tty || { echo; echo "已取消，未删除任何东西。"; exit 0; }
+    CHOICE=$(echo "$REPLY" | tr 'A-Z,' 'a-z ' | tr -s ' ')
+    case " $CHOICE " in
+      *" q "*) echo "已取消，未删除任何东西。"; exit 0 ;;
+      *" all "*|*" a "*) SELECTED="$INSTALLED"; break ;;
+    esac
+    SELECTED=""; OK=1
+    for tok in $CHOICE; do
+      case "$tok" in
+        ''|*[!0-9]*) OK=0; break ;;
+      esac
+      # 编号 -> 协议名
+      j=0; FOUND=""
+      for p in $INSTALLED; do
+        j=$((j + 1))
+        [ "$j" -eq "$tok" ] && FOUND="$p"
+      done
+      if [ -z "$FOUND" ]; then OK=0; break; fi
+      has "$FOUND" || SELECTED="$SELECTED $FOUND"
+    done
+    SELECTED=$(echo $SELECTED)
+    if [ "$OK" -eq 1 ] && [ -n "$SELECTED" ]; then break; fi
+    echo "输入无效，请输入菜单编号（多选如 1,3）、all 或 q。"
+    echo
+  done
+fi
+SELECTED_NAMES=""
+for p in $SELECTED; do SELECTED_NAMES="$SELECTED_NAMES $(label "$p")"; done
+
 # 将删除的路径清单（按协议拼装；不存在的会跳过并说明）
 PATHS=""
 SERVICES=""
-if [ "$PROTOCOL" = masque ] || [ "$PROTOCOL" = all ]; then
+if has masque; then
   SERVICES="$SERVICES volto"
   PATHS="$PATHS /etc/init.d/volto /etc/systemd/system/volto.service"
   PATHS="$PATHS /etc/systemd/system/volto-update.service /etc/systemd/system/volto-update.timer"
   PATHS="$PATHS /usr/local/bin/volto /etc/volto /var/log/volto.log /run/volto.pid /tmp/volto-dl"
 fi
-if [ "$PROTOCOL" = vless ] || [ "$PROTOCOL" = all ]; then
+if has vless; then
   SERVICES="$SERVICES vless-xhttp cloudflared-vless"
   PATHS="$PATHS /etc/init.d/vless-xhttp /etc/init.d/cloudflared-vless"
   PATHS="$PATHS /etc/systemd/system/vless-xhttp.service /etc/systemd/system/cloudflared-vless.service"
@@ -37,22 +121,22 @@ if [ "$PROTOCOL" = vless ] || [ "$PROTOCOL" = all ]; then
   PATHS="$PATHS /run/vless-xhttp.pid /run/cloudflared-vless.pid /tmp/vless-dl"
 fi
 
-if [ "$PROTOCOL" = trusttunnel ] || [ "$PROTOCOL" = all ]; then
+if has trusttunnel; then
   SERVICES="$SERVICES trusttunnel-xhttp"
   PATHS="$PATHS /etc/init.d/trusttunnel-xhttp /etc/systemd/system/trusttunnel-xhttp.service"
   PATHS="$PATHS /opt/trusttunnel-xhttp /var/log/trusttunnel-xhttp.log /run/trusttunnel-xhttp.pid /tmp/trusttunnel-dl"
 fi
 
-echo "==UNINSTALL PLAN (PROTOCOL=$PROTOCOL)=="
+echo "==UNINSTALL PLAN== 将卸载:$SELECTED_NAMES"
 echo "将停止并禁用服务:$SERVICES"
 echo "将删除以下路径（不存在的跳过）:"
 for p in $PATHS; do
   if [ -e "$p" ] || [ -L "$p" ]; then echo "  $p"; else echo "  $p（不存在，跳过）"; fi
 done
-if [ "$PROTOCOL" = masque ] || [ "$PROTOCOL" = all ]; then
+if has masque; then
   echo "将删除系统用户/组: volto（不存在或删不掉不中断）"
 fi
-if [ "$PROTOCOL" = trusttunnel ] || [ "$PROTOCOL" = all ]; then
+if has trusttunnel; then
   echo "将删除系统用户/组: trusttunnel（不存在或删不掉不中断）；官方默认 /opt/trusttunnel 不动"
 fi
 echo "不会动其他实例（如 /root/agsbx）、不会动 Cloudflare Tunnel 与 NAT 端口映射（需去后台删）。"
@@ -60,12 +144,7 @@ echo "注意：/etc/volto、/opt/vless-xhttp、/opt/trusttunnel-xhttp 里有已�
 
 if [ "${FORCE:-}" != 1 ]; then
   printf '确认卸载？输入 yes 继续，其他任意输入取消: '
-  # 管道运行时 stdin 是脚本本身，必须从终端读
-  if [ -r /dev/tty ]; then
-    IFS= read -r ANSWER < /dev/tty || ANSWER=""
-  else
-    IFS= read -r ANSWER || ANSWER=""
-  fi
+  if read_tty; then ANSWER="$REPLY"; else IFS= read -r ANSWER || ANSWER=""; fi
   if [ "$ANSWER" != yes ]; then
     echo "已取消，未删除任何东西。"
     exit 0
@@ -84,7 +163,7 @@ for svc in $SERVICES; do
   echo "服务已停: $svc"
 done
 # volto 自动更新 timer（如官方安装器开过）
-if command -v systemctl >/dev/null; then
+if has masque && command -v systemctl >/dev/null; then
   systemctl disable --now volto-update.timer >/dev/null 2>&1 || true
 fi
 sleep 1
@@ -102,7 +181,7 @@ if command -v systemctl >/dev/null; then
   systemctl reset-failed >/dev/null 2>&1 || true
 fi
 
-if [ "$PROTOCOL" = masque ] || [ "$PROTOCOL" = all ]; then
+if has masque; then
   if id volto >/dev/null 2>&1; then
     deluser volto >/dev/null 2>&1 || userdel volto >/dev/null 2>&1 || \
       echo "WARN volto 用户删除失败（手动 deluser volto）"
@@ -113,7 +192,7 @@ if [ "$PROTOCOL" = masque ] || [ "$PROTOCOL" = all ]; then
   fi
 fi
 
-if [ "$PROTOCOL" = trusttunnel ] || [ "$PROTOCOL" = all ]; then
+if has trusttunnel; then
   if id trusttunnel >/dev/null 2>&1; then
     deluser trusttunnel >/dev/null 2>&1 || userdel trusttunnel >/dev/null 2>&1 || \
       echo "WARN trusttunnel 用户删除失败（手动 deluser trusttunnel）"
@@ -128,13 +207,10 @@ echo "==RESIDUAL CHECK=="
 RESIDUAL=0
 # 进程残留：只查本项目二进制路径，不误报其他实例
 for pat in /usr/local/bin/volto /opt/vless-xhttp/xray /opt/vless-xhttp/cloudflared /opt/trusttunnel-xhttp/trusttunnel_endpoint; do
-  case "$PROTOCOL:$pat" in
-    masque:*vless-xhttp*) continue ;;
-    masque:*trusttunnel-xhttp*) continue ;;
-    vless:*volto*) continue ;;
-    vless:*trusttunnel-xhttp*) continue ;;
-    trusttunnel:*volto*) continue ;;
-    trusttunnel:*vless-xhttp*) continue ;;
+  case "$pat" in
+    *volto*) has masque || continue ;;
+    *vless-xhttp*) has vless || continue ;;
+    *trusttunnel-xhttp*) has trusttunnel || continue ;;
   esac
   if command -v pgrep >/dev/null && pgrep -f "$pat" >/dev/null 2>&1; then
     echo "WARN 仍有进程在跑: $pat（手动 kill 后再查）"; RESIDUAL=1

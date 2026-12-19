@@ -148,9 +148,12 @@ TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HT
 
 ## 卸载
 
-打开生成器页面「卸载」区，选要删的协议（MASQUE / VLESS / TrustTunnel / 全部删），
-复制命令 SSH 粘贴回车。脚本先列出将删清单，输入 `yes` 才执行
-（输错或直接回车即取消，什么都不删）。
+打开生成器页面「卸载」区，复制那条卸载命令，SSH 粘贴回车。脚本会自动检测
+这台机器装了哪些协议并列成菜单（没装的不出现），在终端输入编号选择要删的：
+单选如 `1`，多选如 `1,3`，`all` 全部删，`q` 退出什么都不删。
+选完先列出将删清单，输入 `yes` 才执行（输错或直接回车即取消，什么都不删）。
+一个协议都没装时脚本会直接提示退出。想跳过菜单直接指定协议，把命令末尾
+`| sh` 改成 `| env PROTOCOL=masque sh`（可选 `vless` / `trusttunnel` / `all`）。
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
 日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，

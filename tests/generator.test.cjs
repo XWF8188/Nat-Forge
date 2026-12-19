@@ -38,7 +38,13 @@ assert(cmd.includes("NODE_NAME='a'\\''; rm -rf /;"), "注入内容未正确转�
 // 转义后整条命令里不应出现未被引号保护的 ; rm
 assert(!/[^'] ; rm/.test(cmd.replace(/'\\''/g, "")), "疑似未转义注入");
 
-// 卸载命令：四档协议都走 uninstall.sh + PROTOCOL，带 wget 兜底
+// 卸载命令：无参 = 自适应菜单（不带 PROTOCOL），带 wget 兜底
+assert.strictEqual(
+  buildUninstallCommand(),
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
+);
+// 指定协议非交互：四档都走 uninstall.sh + PROTOCOL
 for (const p of ["masque", "vless", "trusttunnel", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
