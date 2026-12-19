@@ -40,8 +40,9 @@
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | **Surge 专属**（其他客户端的 MASQUE 实现不兼容） | Surge 配置行（含证书指纹） |
 
-服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd、amd64。
-例外：MASQUE 当前只自动部署 systemd，Alpine 会明确报错（见已知限制）。
+服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，两个协议都支持。
+MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
+（官方静态二进制 + 自签证书 + OpenRC 服务）。
 
 两个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
 或已有实例就停下报错、绝不擅自换端口、下载固定版本并校验 SHA256
@@ -84,9 +85,10 @@ MASQUE（`install/masque.sh`）：
 
 ## 已知限制
 
-- amd64 only，arm64 明确报错（需改下载地址与校验和）。
-- MASQUE 只自动部署 systemd（Debian/Ubuntu）；Alpine/OpenRC 需手动适配
-  volto 静态二进制。
+- 只支持 amd64 / arm64，其他架构明确报错。
+- MASQUE 的 Alpine/OpenRC 分支为手动适配（未走官方安装器）：下载官方
+  静态二进制并校验固定 SHA256 与官方 SHA256SUMS 一致，但不验发布签名；
+  systemd 分支走官方安装器，自带签名校验。
 - VLESS 的分享链接 / Clash / sing-box 输出为实验性：xhttp transport 与
   VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异，
   Surge 行经实测。

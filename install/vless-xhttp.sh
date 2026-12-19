@@ -7,13 +7,16 @@
 # 参数经环境变量传入；TUNNEL_TOKEN 不进命令，未提供时运行时隐藏输入。
 # 固定版本 + SHA256 校验；独立目录 /opt/vless-xhttp 与独立服务名，不动已有服务；
 # 内部端口被占或已有本实例配置时停下报错，绝不擅自换端口/停服务。
-# 支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64（arm64 明确报错）。
+# 支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64。
 set -eu
 DIR=/opt/vless-xhttp
 XRAY_VERSION=v26.11.9
-XRAY_SHA256=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+# 官方 release 资产 SHA256（GitHub API digest，2026-12-19 查证）
+XRAY_SHA256_AMD64=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+XRAY_SHA256_ARM64=64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be
 CLOUDFLARED_VERSION=2026.12.2
-CLOUDFLARED_SHA256=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2
+CLOUDFLARED_SHA256_AMD64=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2
+CLOUDFLARED_SHA256_ARM64=4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947
 
 NODE_NAME="${NODE_NAME:-VLESS-XHTTP}"
 TUNNEL_DOMAIN="${TUNNEL_DOMAIN:-}"
@@ -51,8 +54,13 @@ if ss -tln 2>/dev/null | grep -q ":$INTERNAL_PORT "; then
   die "PORT_OCCUPIED $INTERNAL_PORT（换一个内部端口，并同步改 Cloudflare ingress）" 4
 fi
 case "$(uname -m)" in
-  x86_64|amd64) ;;
-  *) die "UNSUPPORTED_ARCH $(uname -m)（本脚本固定 amd64 包，arm64 需改下载地址与校验和）" 5 ;;
+  x86_64|amd64)
+    XRAY_ASSET=Xray-linux-64.zip; XRAY_SHA256=$XRAY_SHA256_AMD64
+    CLOUDFLARED_ASSET=cloudflared-linux-amd64; CLOUDFLARED_SHA256=$CLOUDFLARED_SHA256_AMD64 ;;
+  aarch64|arm64)
+    XRAY_ASSET=Xray-linux-arm64-v8a.zip; XRAY_SHA256=$XRAY_SHA256_ARM64
+    CLOUDFLARED_ASSET=cloudflared-linux-arm64; CLOUDFLARED_SHA256=$CLOUDFLARED_SHA256_ARM64 ;;
+  *) die "UNSUPPORTED_ARCH $(uname -m)（只支持 amd64 / arm64）" 5 ;;
 esac
 command -v curl >/dev/null || { command -v apk >/dev/null && apk add --no-cache curl ca-certificates; } \
   || { command -v apt-get >/dev/null && apt-get update -qq && apt-get install -y -qq curl ca-certificates; }
@@ -61,14 +69,14 @@ command -v unzip >/dev/null || { command -v apk >/dev/null && apk add --no-cache
 
 mkdir -p "$DIR" /tmp/vless-dl
 cd /tmp/vless-dl
-echo "==DOWNLOAD XRAY $XRAY_VERSION=="
+echo "==DOWNLOAD XRAY $XRAY_VERSION ($XRAY_ASSET)=="
 curl -fL --retry 3 -o xray.zip \
-  "https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/Xray-linux-64.zip"
+  "https://github.com/XTLS/Xray-core/releases/download/$XRAY_VERSION/$XRAY_ASSET"
 echo "$XRAY_SHA256  xray.zip" | sha256sum -c -
 unzip -o -q xray.zip xray geoip.dat geosite.dat -d "$DIR"
-echo "==DOWNLOAD CLOUDFLARED $CLOUDFLARED_VERSION=="
+echo "==DOWNLOAD CLOUDFLARED $CLOUDFLARED_VERSION ($CLOUDFLARED_ASSET)=="
 curl -fL --retry 3 -o "$DIR/cloudflared" \
-  "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64"
+  "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/$CLOUDFLARED_ASSET"
 echo "$CLOUDFLARED_SHA256  $DIR/cloudflared" | sha256sum -c -
 chmod +x "$DIR/xray" "$DIR/cloudflared"
 "$DIR/xray" version | head -1

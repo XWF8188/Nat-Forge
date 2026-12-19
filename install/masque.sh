@@ -4,65 +4,208 @@
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
 #     | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
-# 官方安装器固定版本、不开自动更新 timer；安装器自带 release 签名 + SHA256SUMS 校验；
-# 脚本先下载安装器到文件再运行。MASQUE 密码由安装器自动生成，不进命令。
-# UDP 内部端口被占或已有 volto 配置时停下报错，绝不擅自换端口。
-# 现状：systemd（Debian/Ubuntu）走官方安装器；Alpine/OpenRC 明确报错（见 README 已知限制）。
+# systemd（Debian/Ubuntu）：官方安装器固定版本、不开自动更新 timer，
+#   安装器自带 release 签名 + SHA256SUMS 校验，先下载到文件再运行。
+# OpenRC（Alpine）：手动适配——下载官方静态 musl 二进制（固定版本 + SHA256 校验，
+#   并核对官方 SHA256SUMS），自签证书、生成配置、OpenRC 服务开机自启+守护。
+# MASQUE 密码自动生成，不进命令。UDP 内部端口被占或已有 volto 配置时
+# 停下报错，绝不擅自换端口。支持 amd64 / arm64。
 set -eu
 VOLTO_TAG=v2.8.1
+VOLTO_VER=2.8.1
+# 官方 release 资产 SHA256（GitHub API digest，2026-12-19 查证）
+VOLTO_SHA256_AMD64=16b2cdf1a20f9ad5616ef2cab5c90831b10c6878e6c6aca7240e881fe542f2a0
+VOLTO_SHA256_ARM64=b81e21420b72e2e00e6fc0da4469aa2cbc710cc389f40cf71468cbd5677030ec
 
 NODE_NAME="${NODE_NAME:-MASQUE-01}"
 MASQUE_USERNAME="${MASQUE_USERNAME:-surge}"
 PUBLIC_PORT="${PUBLIC_PORT:-443}"
 INTERNAL_PORT="${INTERNAL_PORT:-$PUBLIC_PORT}"
 SERVER_HOST="${SERVER_HOST:-}"
+SNI="${SNI:-volto.internal}"
 
 die() { echo "ERROR $1" >&2; exit "${2:-1}"; }
 for p in "$PUBLIC_PORT" "$INTERNAL_PORT"; do
   case "$p" in ''|*[!0-9]*) die "端口必须是数字: $p" 2;; esac
   [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || die "端口超出 1-65535: $p" 2
 done
+case "$MASQUE_USERNAME" in ''|*[!A-Za-z0-9._-]*)
+  die "MASQUE_USERNAME 只能含字母数字 . _ -" 2;; esac
+[ "${#MASQUE_USERNAME}" -le 32 ] || die "MASQUE_USERNAME 不能超过 32 字节" 2
+
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=x86_64; VOLTO_SHA256=$VOLTO_SHA256_AMD64 ;;
+  aarch64|arm64) ARCH=aarch64; VOLTO_SHA256=$VOLTO_SHA256_ARM64 ;;
+  *) die "UNSUPPORTED_ARCH $(uname -m)（只支持 amd64 / arm64）" 5 ;;
+esac
 
 if [ -e /etc/volto/config.toml ]; then die "ALREADY_EXISTS /etc/volto/config.toml（已有实例，清理或改名备份后重跑）" 3; fi
 if ss -uln 2>/dev/null | grep -q ":$INTERNAL_PORT "; then
   die "PORT_OCCUPIED $INTERNAL_PORT（UDP 内部端口被占，换一个并同步改 NAT 映射）" 4
 fi
-if ! command -v systemctl >/dev/null; then
-  die "MANUAL_REQUIRED 本脚本当前只自动部署 systemd 系统（Debian/Ubuntu）；Alpine/OpenRC 需手动适配 volto 静态二进制" 6
-fi
-command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq curl ca-certificates; }
 
+# 下载工具：curl 优先，wget 兜底（极简 Alpine 无 curl）
+dl() { # dl <url> <out>
+  if command -v curl >/dev/null; then curl -fL --retry 3 -o "$2" "$1";
+  else wget -q -O "$2" "$1"; fi
+}
+
+print_notes() {
+  echo ""
+  echo "NOTE 证书指纹是唯一信任锚，原样保留，不要用 skip-cert-verify 代替；"
+  echo "NOTE NAT 机器还需在商家面板放行 UDP $PUBLIC_PORT 映射到内部 $INTERNAL_PORT；"
+  echo "NOTE 配置行含自动生成的密码，别发公开群。"
+  echo "DEPLOY_DONE"
+}
+
+if command -v systemctl >/dev/null; then
+  # ---------- systemd：官方安装器 ----------
+  command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq curl ca-certificates; }
+  mkdir -p /tmp/volto-dl
+  cd /tmp/volto-dl
+  echo "==DOWNLOAD INSTALLER (pinned $VOLTO_TAG, $ARCH)=="
+  dl "https://raw.githubusercontent.com/vcarus/volto/$VOLTO_TAG/script/deploy.sh" deploy.sh
+  # 先落盘再运行；不加 --enable-timer，首装不开自动更新；--port 直接指定内部端口
+  bash deploy.sh --tag "$VOLTO_TAG" --username "$MASQUE_USERNAME" --port "$INTERNAL_PORT" \
+    > installer.log 2>&1 || {
+    echo "INSTALLER_FAILED" >&2; tail -30 installer.log; exit 7; }
+  chmod 600 installer.log
+  sleep 3
+  echo "==STATUS=="
+  systemctl is-active volto || true
+  ss -ulnp 2>/dev/null | grep ":$INTERNAL_PORT" || echo "NOT_LISTENING"
+  echo ""
+  echo "================ 客户端配置（MASQUE 为 Surge 专属）================"
+  LINE=$(grep -E 'masque,' installer.log | head -1 || true)
+  if [ -n "$LINE" ]; then
+    LINE=$(printf '%s' "$LINE" | sed -E "s/^[^=]+ = /$NODE_NAME = /; s/, [0-9]+, sni=/, $PUBLIC_PORT, sni=/")
+    if [ -n "$SERVER_HOST" ]; then
+      LINE=$(printf '%s' "$LINE" | sed -E "s/(masque, )[^,]+,/\1$SERVER_HOST,/")
+    fi
+    echo "-- Surge --"
+    echo "$LINE"
+  else
+    echo "installer log 里没找到 Surge 行，请查 /tmp/volto-dl/installer.log"
+  fi
+  print_notes
+  exit 0
+fi
+
+if ! command -v rc-service >/dev/null; then
+  die "UNSUPPORTED_INIT（需要 systemd 或 OpenRC）" 6
+fi
+
+# ---------- OpenRC（Alpine）：手动适配 ----------
+# 依赖：openssl 生成自签证书；tar 解包（BusyBox tar 可解 .tar.gz）
+command -v openssl >/dev/null || apk add --no-cache openssl ca-certificates
+command -v curl >/dev/null || command -v wget >/dev/null || apk add --no-cache curl ca-certificates
+
+ASSET="volto-$VOLTO_VER-$ARCH-unknown-linux-musl.tar.gz"
 mkdir -p /tmp/volto-dl
 cd /tmp/volto-dl
-echo "==DOWNLOAD INSTALLER (pinned $VOLTO_TAG)=="
-curl -fL --retry 3 -o deploy.sh \
-  "https://raw.githubusercontent.com/vcarus/volto/$VOLTO_TAG/script/deploy.sh"
-# 先落盘再运行；不加 --enable-timer，首装不开自动更新；--port 直接指定内部端口
-bash deploy.sh --tag "$VOLTO_TAG" --username "$MASQUE_USERNAME" --port "$INTERNAL_PORT" \
-  > installer.log 2>&1 || {
-  echo "INSTALLER_FAILED" >&2; tail -30 installer.log; exit 7; }
-chmod 600 installer.log
+echo "==DOWNLOAD VOLTO $VOLTO_TAG ($ARCH)=="
+dl "https://github.com/vcarus/volto/releases/download/$VOLTO_TAG/$ASSET" "$ASSET"
+echo "$VOLTO_SHA256  $ASSET" | sha256sum -c -
+# 再核对官方 SHA256SUMS 里同一资产的哈希（签名文件 SHA256SUMS.sig 一并下载留档；
+# 本脚本不验签，信任锚是上面写死的固定哈希，两者不一致即停下）
+dl "https://github.com/vcarus/volto/releases/download/$VOLTO_TAG/SHA256SUMS" SHA256SUMS
+dl "https://github.com/vcarus/volto/releases/download/$VOLTO_TAG/SHA256SUMS.sig" SHA256SUMS.sig
+grep -q "$VOLTO_SHA256  $ASSET" SHA256SUMS \
+  || die "CHECKSUM_MISMATCH 官方 SHA256SUMS 与脚本固定哈希不一致，停下" 7
+tar -xzf "$ASSET"
+# 归档内含 volto 二进制（可能在子目录），定位后安装
+BIN_SRC=$(find . -type f -name volto | head -1)
+[ -n "$BIN_SRC" ] || die "归档里没找到 volto 二进制" 7
+install -m 0755 "$BIN_SRC" /usr/local/bin/volto
+/usr/local/bin/volto --version || true
+
+# 专用系统用户（无登录 shell、无家目录）
+if ! id volto >/dev/null 2>&1; then
+  adduser -S -D -H -s /sbin/nologin volto
+fi
+mkdir -p /etc/volto
+chown root:volto /etc/volto
+chmod 0750 /etc/volto
+
+# 自签证书（与官方安装器同形态：EC secp384r1、3650 天、SAN=$SNI）
+if [ ! -f /etc/volto/cert.pem ] || [ ! -f /etc/volto/key.pem ]; then
+  ( umask 077
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -sha384 \
+      -keyout /etc/volto/key.pem -out /etc/volto/cert.pem \
+      -days 3650 -nodes -subj "/CN=$SNI" \
+      -addext "subjectAltName=DNS:$SNI" \
+      -addext "basicConstraints=critical,CA:FALSE" \
+      -addext "keyUsage=critical,digitalSignature" \
+      -addext "extendedKeyUsage=serverAuth" >/dev/null 2>&1 )
+fi
+chown root:volto /etc/volto/cert.pem /etc/volto/key.pem
+chmod 0644 /etc/volto/cert.pem
+chmod 0640 /etc/volto/key.pem
+
+# 自动生成 144-bit 密码（base64url，无需转义进 TOML/Surge 行）
+PASSWORD=$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=')
+cat > /etc/volto/config.toml <<EOF
+[server]
+listen = "0.0.0.0:$INTERNAL_PORT"
+cert = "/etc/volto/cert.pem"
+key = "/etc/volto/key.pem"
+
+[auth]
+users = [
+  { username = "$MASQUE_USERNAME", password = "$PASSWORD" },
+]
+
+[limits]
+initial_mtu = 1242
+mtu_upper_bound = 1436
+initial_rtt_ms = 150
+
+[log]
+level = "info"
+EOF
+chown root:volto /etc/volto/config.toml
+chmod 0640 /etc/volto/config.toml
+echo "==CONFIG TEST=="
+/usr/local/bin/volto --check-config --config /etc/volto/config.toml
+
+# OpenRC 服务：专用用户运行、supervise-daemon 守护、开机自启
+# 绑低端口（<1024）需 CAP_NET_BIND_SERVICE，Alpine 用 setcap 授予二进制
+if [ "$INTERNAL_PORT" -lt 1024 ] && command -v setcap >/dev/null; then
+  setcap cap_net_bind_service=+ep /usr/local/bin/volto || true
+fi
+cat > /etc/init.d/volto <<'EOS'
+#!/sbin/openrc-run
+name="volto"
+description="volto MASQUE proxy (HTTP/3 CONNECT + CONNECT-UDP)"
+command="/usr/local/bin/volto"
+command_args="--config /etc/volto/config.toml"
+command_user="volto:volto"
+command_background=true
+pidfile="/run/volto.pid"
+output_log="/var/log/volto.log"
+error_log="/var/log/volto.log"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+depend() { need net; after firewall; }
+EOS
+chmod +x /etc/init.d/volto
+rc-update add volto default
+rc-service volto start
 sleep 3
 echo "==STATUS=="
-systemctl is-active volto || true
+rc-service volto status || true
 ss -ulnp 2>/dev/null | grep ":$INTERNAL_PORT" || echo "NOT_LISTENING"
+rm -rf /tmp/volto-dl
 
+FINGERPRINT=$(openssl x509 -in /etc/volto/cert.pem -noout -fingerprint -sha256 | sed 's/^[^=]*=//')
+HOST_OUT="${SERVER_HOST:-<server-ip>}"
 echo ""
 echo "================ 客户端配置（MASQUE 为 Surge 专属）================"
-# 安装器输出的 Surge 行：换节点名、公网端口；给了 SERVER_HOST 再换主机
-LINE=$(grep -E 'masque,' installer.log | head -1 || true)
-if [ -n "$LINE" ]; then
-  LINE=$(printf '%s' "$LINE" | sed -E "s/^[^=]+ = /$NODE_NAME = /; s/, [0-9]+, sni=/, $PUBLIC_PORT, sni=/")
-  if [ -n "$SERVER_HOST" ]; then
-    LINE=$(printf '%s' "$LINE" | sed -E "s/(masque, )[^,]+,/\1$SERVER_HOST,/")
-  fi
-  echo "-- Surge --"
-  echo "$LINE"
-else
-  echo "installer log 里没找到 Surge 行，请查 /tmp/volto-dl/installer.log"
+echo "-- Surge --"
+echo "$NODE_NAME = masque, $HOST_OUT, $PUBLIC_PORT, sni=$SNI, server-cert-fingerprint-sha256=$FINGERPRINT, username=$MASQUE_USERNAME, password=$PASSWORD"
+if [ -z "$SERVER_HOST" ]; then
+  echo "NOTE 上面 <server-ip> 换成你的 VPS 公网 IP 或域名（生成器里填 SERVER_HOST 可自动带上）。"
 fi
-echo ""
-echo "NOTE 证书指纹是唯一信任锚，原样保留，不要用 skip-cert-verify 代替；"
-echo "NOTE NAT 机器还需在商家面板放行 UDP $PUBLIC_PORT 映射到内部 $INTERNAL_PORT；"
-echo "NOTE 配置行含自动生成的密码，别发公开群。"
-echo "DEPLOY_DONE"
+unset PASSWORD
+print_notes

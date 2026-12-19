@@ -25,7 +25,7 @@
 
 | 需要 | 说明 |
 |---|---|
-| VPS 一台 | Alpine / Debian / Ubuntu，amd64，能 SSH 登录、能上网下载；root 或 sudo |
+| VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
 | 客户端 | Surge（两种协议都行）或 Shadowrocket / v2rayNG / Clash / sing-box（仅 VLESS） |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
@@ -106,10 +106,12 @@ VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
 MASQUE 删 `/etc/volto`。里面有已生成的密钥/token，删了客户端配置要换新的，
 不确定先改名备份。
 
-**MASQUE 在 Alpine 上报错（MANUAL_REQUIRED）**：当前 MASQUE 只自动部署
-systemd（Debian/Ubuntu）。Alpine 机器改用 VLESS，或手动适配 volto 静态二进制。
+**MASQUE 在 Alpine 上**：已支持，脚本自动走 OpenRC 手动适配分支
+（官方静态二进制、自签证书、OpenRC 服务）。若报 UNSUPPORTED_INIT，
+说明系统既不是 systemd 也不是 OpenRC。
 
-**arm64 机器报错（UNSUPPORTED_ARCH）**：当前只支持 amd64。
+**arm64 机器**：已支持，脚本按架构自动选 arm64 包。
+报 UNSUPPORTED_ARCH 说明是其他架构（如 armv7、riscv），当前不支持。
 
 **测速不通**：MASQUE 查商家面板 UDP 映射与防火墙是否放行 UDP；
 VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname 域名端口对不对；
