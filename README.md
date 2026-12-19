@@ -21,15 +21,17 @@
 
 ```bash
 # VLESS + XHTTP（经 Cloudflare Tunnel；token 运行时隐藏输入）
-curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
 
 # MASQUE（volto，Surge 专属；密码服务器自动生成）
-curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
   | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 ```
 
-装完终端直接打印客户端配置，导入测速即可。
+命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget。装完终端直接打印客户端配置，导入测速即可。
 
 ## 协议与客户端支持
 

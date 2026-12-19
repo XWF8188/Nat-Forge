@@ -147,7 +147,8 @@
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
     <tr><td>MASQUE</td><td>Surge 专属（其他客户端的 MASQUE 实现不兼容）</td><td>Surge 配置行（含证书指纹）</td></tr>
   </table>
-  <p class="muted">服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64。
+  <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
+    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64。
     MASQUE 当前只自动部署 systemd；详细步骤见
     <a href="https://github.com/XWF8188/masque-xhttp/blob/main/docs/guide.md">新手教程</a>。</p>
 </section>
@@ -170,7 +171,8 @@ function buildCommand(script, env) {
     if (v === "" || v === null || v === undefined) return;
     parts.push(k + "=" + shellQuote(v));
   });
-  return "curl -fsSL " + RAW + script + " | env " + parts.join(" ") + " sh";
+  var url = RAW + script;
+  return "(curl -fsSL " + url + " || wget -qO- " + url + ") | env " + parts.join(" ") + " sh";
 }
 function randomHex(bytes) {
   var a = new Uint8Array(bytes);

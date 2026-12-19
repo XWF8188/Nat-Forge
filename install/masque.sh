@@ -1,7 +1,8 @@
 #!/bin/sh
 # masque-xhttp: MASQUE（volto）一键安装（独立脚本版，Surge 专属协议）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/masque.sh) \
 #     | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # 官方安装器固定版本、不开自动更新 timer；安装器自带 release 签名 + SHA256SUMS 校验；
 # 脚本先下载安装器到文件再运行。MASQUE 密码由安装器自动生成，不进命令。

@@ -75,6 +75,7 @@ NAT 小鸡提醒：先在商家面板确认映射是 **UDP**（MASQUE 只走 UDP
 4. VLESS 会出现提示 `请粘贴 Cloudflare Tunnel token（输入不显示…）`：
    粘贴第一步复制的 token 回车。输入不显示是正常的，不进命令历史。
 
+命令以 `(curl ... || wget ...)` 开头：极简 Alpine 没预装 curl 时会自动改用自带的 wget，不用手动装。
 不放心 `curl | sh`：生成器页面有「先看脚本源码」链接，审完再跑；
 也可以先 `curl -fsSLO <脚本地址>` 下载到文件、看完再 `sh 文件名`。
 

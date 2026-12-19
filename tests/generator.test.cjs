@@ -20,7 +20,8 @@ let cmd = buildCommand("vless-xhttp.sh", {
 });
 assert.strictEqual(
   cmd,
-  "curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/masque-xhttp/main/install/vless-xhttp.sh)" +
     " | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT='10000'" +
     " XHTTP_PATH='/xhttp-abc123' CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
 );
