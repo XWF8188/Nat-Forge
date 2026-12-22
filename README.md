@@ -111,13 +111,24 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 
 ## 协议与客户端支持
 
+与生成器一样按传输层分两组：UDP 快但可能被网络压制，TCP 更稳。
+
+### UDP 协议
+
+| 协议 | 服务端 | 客户端 | 装完输出 |
+|---|---|---|---|
+| MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
+| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
+| Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；Surge 单端口已真机实测连通（arm64 Alpine 容器）；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
+
+> TrustTunnel 是 TCP+UDP 双栈（HTTP/2 走 TCP、HTTP/3 走 UDP 同端口），生成器里只放 UDP 栏，避免同一协议两张卡看混。
+
+### TCP 协议
+
 | 协议 | 服务端 | 客户端 | 装完输出 |
 |---|---|---|---|
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
-| MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
-| Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；Surge 单端口已真机实测连通（arm64 Alpine 容器）；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
 | AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+，已真机实测）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+ 输出未真机实测；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
-| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 
