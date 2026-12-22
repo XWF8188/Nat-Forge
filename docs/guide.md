@@ -6,7 +6,7 @@
 ## 这是什么，适合谁
 
 - 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
-- 四种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏）：
+- 五种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏，AnyTLS 在 TCP 栏）：
   - **VLESS + XHTTP**：经 Cloudflare Tunnel 对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
@@ -19,6 +19,11 @@
     可选**端口跳跃**（客户端每 30 秒换一个 UDP 端口，绕单端口限速），
     但跳跃需要一整段 UDP 端口直达服务器，NAT 小鸡通常只有单个映射，
     只能用默认单端口模式。单端口已真机实测连通，端口跳跃未真机实测。
+  - **AnyTLS**：走 TCP 的 TLS 形态协议，UDP 包在 TCP 隧道里转发，
+    只需一个 TCP 端口映射，NAT 小鸡友好；客户端 Surge（待真机实测）。
+    两个先说清的限制：服务端自带自签证书且每次重启指纹变化，
+    客户端只能 skip-cert-verify（不验证服务端身份，有中间人风险）；
+    密码在本机进程参数里 ps 可见。介意请选其他协议。
 
 流程：
 
@@ -34,7 +39,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口已真机实测；Hysteria2 端口跳跃未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（仅 VLESS）；TrustTunnel 官方 App（仅 TrustTunnel） |
+| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口已真机实测；Hysteria2 端口跳跃、AnyTLS 未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（VLESS；AnyTLS 分享链接/Clash 输出未真机实测）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -90,7 +95,16 @@ Hysteria2 逐项：
 | 服务器公网 IP | NAT 机器建议填；独立 IP 可留空 |
 | 混淆 obfs | 默认不开；QUIC 被封时可选 salamander |
 
+AnyTLS 逐项：
+
+| 栏位 | 填什么 |
+|---|---|
+| 节点名称 | 自己起；密码不用填，服务器自动生成 |
+| TCP 公网/内部端口 | 同 MASQUE 填法：NAT 填映射外侧/内侧端口，只需一个 **TCP** 映射 |
+| 服务器公网 IP | NAT 机器建议填；独立 IP 可留空 |
+
 NAT 小鸡提醒：先在商家面板确认映射协议对——MASQUE / Hysteria2 只走 **UDP**；
+AnyTLS 只走 **TCP**（一个映射）；
 TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
 外侧端口→内侧端口对上生成器里填的两个数。VLESS 走隧道不需要映射。
 
@@ -111,7 +125,7 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
 
 装完终端打印「客户端配置」段：
 
-- **Surge**：整行复制（`名字 = vless, ...` / `名字 = masque, ...` / `名字 = trust-tunnel, ...`），
+- **Surge**：整行复制（`名字 = vless, ...` / `名字 = masque, ...` / `名字 = trust-tunnel, ...` / `名字 = anytls, ...`），
   发到手机，Surge → 策略 → 从剪贴板导入，点测速，有延迟数字就是通了；
 - **Shadowrocket / v2rayNG 等**：复制 `vless://` 分享链接导入
   （实验性，个别客户端对 xhttp/encryption 支持不全，连不上换 Surge 验证服务端）；
@@ -130,7 +144,12 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   才会打印；没填可按终端提示的命令手动导出）。Surge 默认行走 HTTP/2（TCP），
   另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
   Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 已真机实测连通
-  （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查。
+  （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查；
+- **AnyTLS**：Surge 整行复制导入（`名字 = anytls, ...`，待真机实测）；
+  行里的 `skip-cert-verify=true` 是因为服务端自签证书每次重启指纹变化、
+  无法指纹 pin，不要删（删了连不上），但要知道这等于不验证服务端身份。
+  另有 anytls:// 分享链接、Clash YAML、sing-box JSON，均未真机实测；
+  v2rayN/Xray 不支持 AnyTLS，导入不了是正常的。
 
 VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
 普通 GET 访问 XHTTP 路径本就返回 404，两边一致说明隧道已通。
@@ -145,7 +164,7 @@ VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
 
 **已有实例（ALREADY_EXISTS）**：之前装过（或装一半失败）。
 确认不要旧配置后删掉再重跑：VLESS 删 `/opt/vless-xhttp` 及对应服务文件；
-MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`；Hysteria2 删 `/opt/hysteria2-forge`。里面有已生成的密钥/token，删了客户端配置要换新的，
+MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`；Hysteria2 删 `/opt/hysteria2-forge`；AnyTLS 删 `/opt/anytls-forge`。里面有已生成的密钥/token，删了客户端配置要换新的，
 不确定先改名备份。
 
 **MASQUE 在 Alpine 上**：已支持，脚本自动走 OpenRC 手动适配分支
@@ -160,6 +179,7 @@ MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`；Hysteria2 �
 这两种情况改单端口模式。独立 IP 记得防火墙放行整段 UDP。
 
 **测速不通**：MASQUE / Hysteria2 查商家面板 UDP 映射与防火墙是否放行 UDP；
+AnyTLS 查 TCP 映射/放行，Surge 需 5.17.0+（iOS）才有 anytls 策略；
 TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HTTP/2 行（不带 `h3=true`）
 走 TCP 验证；VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname
 域名端口对不对；都确认配置复制完整、无多余空格换行。
@@ -196,7 +216,7 @@ TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HT
 单选如 `1`，多选如 `1,3`，`all` 全部删，`q` 退出什么都不删。
 选完先列出将删清单，输入 `yes` 才执行（输错或直接回车即取消，什么都不删）。
 一个协议都没装时脚本会直接提示退出。想跳过菜单直接指定协议，把命令末尾
-`| sh` 改成 `| env PROTOCOL=masque sh`（可选 `vless` / `trusttunnel` / `hysteria2` / `all`；
+`| sh` 改成 `| env PROTOCOL=masque sh`（可选 `vless` / `trusttunnel` / `hysteria2` / `anytls` / `all`；
 旧版 Snell 清理用 `PROTOCOL=snell`）。
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
@@ -205,14 +225,16 @@ TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HT
 禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhttp`（含配置与证书）
 及日志、trusttunnel 用户/组（官方默认 `/opt/trusttunnel` 不动）；
 Hysteria2 停并禁用 `hysteria2-forge`，删 `/opt/hysteria2-forge`
-及日志、hysteria2 用户/组（官方默认 `/etc/hysteria` 不动）。
+及日志、hysteria2 用户/组（官方默认 `/etc/hysteria` 不动）；
+AnyTLS 停并禁用 `anytls-forge`，删 `/opt/anytls-forge`
+及日志、anytls 用户/组。
 旧版 Snell（生成器已移除入口）此前装过的机器，卸载脚本仍能检测并清理
 `snell-forge` 服务、`/opt/snell-forge`、日志与 snell 用户/组。
 删完打印残留检查，看到 `UNINSTALL_DONE` 即完成。
 
 不删什么：你自己另装的其他实例一律不动。还有两处要手动收尾：
 VLESS 去 Cloudflare Zero Trust 后台删除 Tunnel（及对应 DNS 记录）；
-MASQUE / TrustTunnel / Hysteria2 的 NAT 端口映射去商家面板删除。配置里有密码/密钥/token，
+MASQUE / TrustTunnel / Hysteria2 / AnyTLS 的 NAT 端口映射去商家面板删除。配置里有密码/密钥/token，
 删了客户端配置即失效，不确定先改名备份再卸载。
 
 ## 安全须知
@@ -222,3 +244,5 @@ MASQUE / TrustTunnel / Hysteria2 的 NAT 端口映射去商家面板删除。配
 - 脚本固定版本 + SHA256 校验下载文件，volto 安装器另有 release 签名校验；
   但 `curl | sh` 本身信任本仓库，先看源码再跑是你的权利。
 - MASQUE / TrustTunnel / Hysteria2 配置行里的证书指纹是信任锚，原样保留，不要用 skip-cert-verify 代替。
+- AnyTLS 是例外：服务端自签证书每次重启指纹变化、无法 pin，只能 skip-cert-verify，
+  等于不验证服务端身份（中间人风险）；密码在本机 ps 可见。介意就别用 AnyTLS。

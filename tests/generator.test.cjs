@@ -45,7 +45,7 @@ assert.strictEqual(
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
 );
 // 指定协议非交互：四档 + 旧版 Snell 清理都走 uninstall.sh + PROTOCOL
-for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "snell", "all"]) {
+for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "anytls", "snell", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
@@ -60,7 +60,7 @@ assert.strictEqual(
   "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh"
 );
-for (const c of ["tf-a1b2c3", "all", "masque"]) {
+for (const c of ["tf-a1b2c3", "all", "masque", "anytls"]) {
   assert.strictEqual(
     buildInfoCommand(c),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
@@ -97,6 +97,19 @@ cmd = buildCommand("hysteria2.sh", {
 assert(cmd.includes("PORT_HOPPING='1'") && cmd.includes("PUBLIC_PORT_RANGE='20000-30000'") &&
   cmd.includes("HOP_INTERVAL='30'"), "hy2 跳跃拼接不对: " + cmd);
 
+// AnyTLS 命令拼接（TCP 栏；密码不进命令，服务器自动生成）
+cmd = buildCommand("anytls.sh", {
+  NODE_NAME: "ANYTLS-01", PUBLIC_PORT: "443", INTERNAL_PORT: "443", SERVER_HOST: "203.0.113.10",
+});
+assert.strictEqual(
+  cmd,
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh)" +
+    " | env NODE_NAME='ANYTLS-01' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
+    " SERVER_HOST='203.0.113.10' sh"
+);
+assert(!cmd.includes("PASSWORD"), "AnyTLS 密码不应进命令");
+
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");
 
@@ -118,6 +131,11 @@ assert.strictEqual(byId.trusttunnel.group, "udp");
 assert(byId.trusttunnel.transport.includes("双栈") && byId.trusttunnel.dual);
 assert.strictEqual(byId.hysteria2.group, "udp");
 assert.strictEqual(byId.hysteria2.script, "hysteria2.sh");
+assert.strictEqual(byId.anytls.group, "tcp");
+assert.strictEqual(byId.anytls.transport, "TCP");
+assert.strictEqual(byId.anytls.script, "anytls.sh");
+assert(html.includes('id="form-anytls"'), "缺少 AnyTLS 表单");
+assert(html.includes("AnyTLS"), "兼容表缺少 AnyTLS 行");
 
 // 自适应布局钩子：桌面左右分栏 + 右侧 sticky，协议卡自动换行，手机两列紧凑卡
 for (const hook of [
@@ -137,3 +155,28 @@ console.log("generator tests PASS");
 
 // Snell 已从生成器移除（卸载清理保留在 uninstall.sh，不在协议列表）
 assert.ok(!PROTOCOLS.some((p) => p.id === "snell"));
+
+// AnyTLS 接入卸载与 info（自适应检测 / PROTOCOL / CODE / 补档）
+const uninstallSh = fs.readFileSync(path.join(__dirname, "..", "install", "uninstall.sh"), "utf8");
+assert(uninstallSh.includes("/opt/anytls-forge"), "uninstall 未检测 AnyTLS");
+assert(uninstallSh.includes("anytls-forge"), "uninstall 未含 anytls 服务");
+const infoSh = fs.readFileSync(path.join(__dirname, "..", "install", "info.sh"), "utf8");
+assert(infoSh.includes("backfill_anytls"), "info 未含 AnyTLS 补档");
+assert(infoSh.includes("anytls"), "info 未含 anytls 入口");
+const anytlsSh = fs.readFileSync(path.join(__dirname, "..", "install", "anytls.sh"), "utf8");
+assert(anytlsSh.includes("v0.0.13"), "anytls.sh 未固定版本");
+assert(anytlsSh.includes("skip-cert-verify=true"), "anytls.sh Surge 行缺 skip-cert-verify");
+assert(anytlsSh.includes("tf_save_node anytls"), "anytls.sh 未接入统一短码存档");
+
+// 显示模式：日间/夜间/跟随系统，默认跟随系统并记住选择
+for (const hook of [
+  'data-theme="auto"',
+  'data-theme-choice="light"',
+  'data-theme-choice="dark"',
+  'data-theme-choice="auto"',
+  "prefers-color-scheme:dark",
+  "localStorage.getItem('tf-theme')",
+  "localStorage.setItem('tf-theme',t)",
+]) {
+  assert(html.includes(hook), "缺少显示模式钩子: " + hook);
+}

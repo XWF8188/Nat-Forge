@@ -7,7 +7,7 @@
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh
 # 不带参数：菜单选择（全部 / 单个协议，q 退出）。
 # 带统一短码：| env CODE=tf-a1b2c3 sh   # 打印本机全部协议节点信息（参数形式也可）
-# 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2；CODE=all 同全部
+# 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2 / anytls；CODE=all 同全部
 # 节点信息含密码/密钥，只存在本机 /etc/tunnel-forge/（0600），别外发。
 # 老节点（旧版脚本装的）无存档时会自动从现有配置读回参数补档并生成统一短码；
 # 公网 IP 自动探测填入（NAT 机器出站 IP 即公网入口 IP），探测失败才用
@@ -29,6 +29,7 @@ label() {
     vless) echo "VLESS + XHTTP" ;;
     trusttunnel) echo "TrustTunnel" ;;
     hysteria2) echo "Hysteria2" ;;
+    anytls) echo "AnyTLS" ;;
     *) echo "$1" ;;
   esac
 }
@@ -62,6 +63,7 @@ VOLTO_DIR="${TF_VOLTO_DIR:-/etc/volto}"
 VLESS_DIR="${TF_VLESS_DIR:-/opt/vless-xhttp}"
 TT_DIR="${TF_TT_DIR:-/opt/trusttunnel-xhttp}"
 HY2_DIR="${TF_HY2_DIR:-/opt/hysteria2-forge}"
+AT_DIR="${TF_AT_DIR:-/opt/anytls-forge}"
 UNREC="<未记录>"
 
 # ---------- 公网 IP 自动探测 ----------
@@ -104,7 +106,7 @@ detect_public_ip() {
 # 已有存档若含 <server-ip> 占位，探测到公网 IP 后原地更新填入
 update_placeholder_archives() {
   NEED=0
-  for p in masque vless trusttunnel hysteria2; do
+  for p in masque vless trusttunnel hysteria2 anytls; do
     if [ -f "$NODES_DIR/$p.txt" ] && grep -q '<server-ip>' "$NODES_DIR/$p.txt" 2>/dev/null; then
       NEED=1
     fi
@@ -114,7 +116,7 @@ update_placeholder_archives() {
     echo "未能自动探测公网 IP，已有存档保留 <server-ip> 占位，请按商家面板手动替换。"
     return 0
   fi
-  for p in masque vless trusttunnel hysteria2; do
+  for p in masque vless trusttunnel hysteria2 anytls; do
     F="$NODES_DIR/$p.txt"
     [ -f "$F" ] && grep -q '<server-ip>' "$F" 2>/dev/null || continue
     TMPF="$NODES_DIR/.$p.ip.tmp"
@@ -367,6 +369,33 @@ backfill_hysteria2() {
   return $RC
 }
 
+backfill_anytls() {
+  CFG="$AT_DIR/config.env"
+  [ -f "$CFG" ] || return 1
+  detect_public_ip || true
+  PORT=$(sed -n 's/^PORT=//p' "$CFG" | head -n 1 | tr -d ' \t\r')
+  case "$PORT" in ''|*[!0-9]*) PORT="$UNREC" ;; esac
+  PASSWORD=$(sed -n 's/^PASSWORD=//p' "$CFG" | head -n 1 | tr -d ' \t\r')
+  SNI=$(sed -n 's/^SNI=//p' "$CFG" | head -n 1 | tr -d ' \t\r')
+  [ -n "$PASSWORD" ] || PASSWORD="$UNREC"
+  [ -n "$SNI" ] || SNI="anytls.internal"
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（AnyTLS，老节点补档）================"
+    echo "-- Surge --"
+    echo "ANYTLS-01 = anytls, $SERVER_HOST, $PORT, password=$PASSWORD, sni=$SNI, skip-cert-verify=true"
+    echo "NOTE anytls-server 自带自签证书且每次重启指纹变化，无法指纹 pin，只能 skip-cert-verify=true（不验证服务端身份，有中间人风险）。"
+    echo ""
+    echo "-- anytls:// 分享链接（未真机实测）--"
+    echo "anytls://$PASSWORD@$SERVER_HOST:$PORT/?sni=$SNI&insecure=1#ANYTLS-01"
+    backfill_note
+  } > "$TMP"
+  save_backfill anytls "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
 # 已有存档含占位的先自动更新填入公网 IP（探测结果缓存，补档复用）
 update_placeholder_archives
 # 已装但无存档的协议逐个补档（有存档的不动）
@@ -374,11 +403,12 @@ update_placeholder_archives
 [ -f "$NODES_DIR/vless.txt" ] || backfill_vless || true
 [ -f "$NODES_DIR/trusttunnel.txt" ] || backfill_trusttunnel || true
 [ -f "$NODES_DIR/hysteria2.txt" ] || backfill_hysteria2 || true
+[ -f "$NODES_DIR/anytls.txt" ] || backfill_anytls || true
 # ---------- 补档结束 ----------
 
 
 PROTOS=""
-for p in masque vless trusttunnel hysteria2; do
+for p in masque vless trusttunnel hysteria2 anytls; do
   [ -f "$NODES_DIR/$p.txt" ] && PROTOS="$PROTOS $p"
 done
 PROTOS=$(echo $PROTOS)
@@ -395,7 +425,7 @@ if [ -n "$CODE" ]; then
   case "$CODE" in
     all)
       print_all; exit 0 ;;
-    masque|vless|trusttunnel|hysteria2)
+    masque|vless|trusttunnel|hysteria2|anytls)
       if [ -f "$NODES_DIR/$CODE.txt" ]; then
         print_proto "$CODE"; exit 0
       fi
@@ -439,7 +469,7 @@ while :; do
   case "$CHOICE" in
     q) echo "已退出。"; exit 0 ;;
     all) print_all; exit 0 ;;
-    masque|vless|trusttunnel|hysteria2)
+    masque|vless|trusttunnel|hysteria2|anytls)
       if [ -f "$NODES_DIR/$CHOICE.txt" ]; then
         print_proto "$CHOICE"; exit 0
       fi
