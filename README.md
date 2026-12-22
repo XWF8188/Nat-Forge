@@ -6,7 +6,7 @@
 > (volto, HTTP/3, Surge), VLESS + XHTTP behind a Cloudflare Tunnel
 > (all major clients), TrustTunnel (AdGuard, Surge / official app), or
 > Hysteria2 (QUIC/UDP, optional 30-second port hopping), or
-> AnyTLS (TCP, Surge; server-side test pending). Pinned versions with checksum verification, isolated
+> AnyTLS (TCP, Surge field-tested). Pinned versions with checksum verification, isolated
 > directories/services, secrets never embedded in the command — the tunnel
 > token is prompted hidden at runtime, the MASQUE / TrustTunnel / Hysteria2 / AnyTLS passwords are generated
 > server-side.
@@ -44,7 +44,7 @@
 # 端口跳跃版（每 30 秒换端口；需整段 UDP 直达，NAT 单映射机器不能用）：
 #   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
 
-# AnyTLS（TCP，只需一个 TCP 映射；Surge 待真机实测；密码服务器自动生成）
+# AnyTLS（TCP，只需一个 TCP 映射；Surge 已真机实测；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh) \
   | env NODE_NAME='ANYTLS-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
@@ -116,7 +116,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
 | Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；Surge 单端口已真机实测连通（arm64 Alpine 容器）；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
-| AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+，待真机实测）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+ 输出未真机实测；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
+| AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+，已真机实测）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+ 输出未真机实测；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
 | TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
@@ -223,7 +223,7 @@ AnyTLS（`install/anytls.sh`）：
   （独立 IP 放行整段；NAT 小鸡通常只有单个映射，只能单端口），且服务端
   端口段监听需要 nftables/iptables 与相应权限，LXC 容器可能被拒；
   单端口模式无此限制。v2rayN / Clash / sing-box 输出未真机实测。
-- AnyTLS 尚未真机实测（Surge 待测；anytls:// / Clash / sing-box 输出未实测）。
+- AnyTLS Surge 已真机实测连通（arm64 Alpine 容器）；anytls:// / Clash / sing-box 输出未实测。
   服务端 anytls-server 无证书参数、自带空 SAN 自签证书且每次重启指纹变化，
   无法指纹 pin，客户端只能 `skip-cert-verify=true`，即不验证服务端身份、
   存在中间人风险；密码经 `-p` 传入，本机进程参数 `ps` 可见

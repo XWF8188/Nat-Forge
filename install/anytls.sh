@@ -2,7 +2,7 @@
 # tunnel-forge: AnyTLS 一键安装（TCP，UDP 走 TCP 隧道转发）
 # 服务端：官方参考实现 anytls/anytls-go 的 anytls-server（静态链接 Go，
 #   Alpine/OpenRC 与 Debian/Ubuntu systemd 都可跑）。固定版本 + SHA256 校验。
-# 客户端：Surge anytls 策略（v2，iOS 5.17.0+/Mac 6.4.3+，优先，待真机实测）；
+# 客户端：Surge anytls 策略（v2，iOS 5.17.0+/Mac 6.4.3+，优先，已真机实测）；
 #   另打印 anytls:// 分享链接、Clash/Mihomo YAML、sing-box JSON，
 #   后三者尚未真机实测。v2rayN/Xray 不支持 AnyTLS。
 # 证书限制（如实标注）：anytls-server 无证书参数，自带空 SAN 自签证书、

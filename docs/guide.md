@@ -20,7 +20,7 @@
     但跳跃需要一整段 UDP 端口直达服务器，NAT 小鸡通常只有单个映射，
     只能用默认单端口模式。单端口已真机实测连通，端口跳跃未真机实测。
   - **AnyTLS**：走 TCP 的 TLS 形态协议，UDP 包在 TCP 隧道里转发，
-    只需一个 TCP 端口映射，NAT 小鸡友好；客户端 Surge（待真机实测）。
+    只需一个 TCP 端口映射，NAT 小鸡友好；客户端 Surge 已真机实测连通。
     两个先说清的限制：服务端自带自签证书且每次重启指纹变化，
     客户端只能 skip-cert-verify（不验证服务端身份，有中间人风险）；
     密码在本机进程参数里 ps 可见。介意请选其他协议。
@@ -39,7 +39,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口已真机实测；Hysteria2 端口跳跃、AnyTLS 未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（VLESS；AnyTLS 分享链接/Clash 输出未真机实测）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
+| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口 / AnyTLS 已真机实测；Hysteria2 端口跳跃未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（VLESS；AnyTLS 分享链接/Clash 输出未真机实测）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -145,7 +145,7 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
   Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 已真机实测连通
   （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查；
-- **AnyTLS**：Surge 整行复制导入（`名字 = anytls, ...`，待真机实测）；
+- **AnyTLS**：Surge 整行复制导入（`名字 = anytls, ...`，已真机实测）；
   行里的 `skip-cert-verify=true` 是因为服务端自签证书每次重启指纹变化、
   无法指纹 pin，不要删（删了连不上），但要知道这等于不验证服务端身份。
   另有 anytls:// 分享链接、Clash YAML、sing-box JSON，均未真机实测；
