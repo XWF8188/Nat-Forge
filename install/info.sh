@@ -26,7 +26,7 @@ fi
 label() {
   case "$1" in
     masque) echo "MASQUE（volto）" ;;
-    vless) echo "VLESS + XHTTP" ;;
+    vless) echo "VLESS + XHTTP + Cloudflare Tunnel" ;;
     trusttunnel) echo "TrustTunnel" ;;
     hysteria2) echo "Hysteria2" ;;
     anytls) echo "AnyTLS" ;;

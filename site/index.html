@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tunnel-forge — 一行命令装节点</title>
-<meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP / TrustTunnel / Hysteria2 / AnyTLS 节点。全平台客户端，敏感 token 不进命令。">
+<meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP+Cloudflare Tunnel / TrustTunnel / Hysteria2 / AnyTLS 节点。全平台客户端，敏感 token 不进命令。">
 <script>
   (function(){try{var t=localStorage.getItem('tf-theme');if(t==='light'||t==='dark'||t==='auto')document.documentElement.dataset.theme=t;}catch(e){}})();
 </script>
@@ -347,7 +347,7 @@
   <div class="table-wrap">
   <table>
     <tr><th>协议</th><th>客户端</th><th>装完输出</th></tr>
-    <tr><td>VLESS + XHTTP</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
+    <tr><td>VLESS + XHTTP + Cloudflare Tunnel</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
     <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
     <tr><td>Hysteria2</td><td>Surge（hysteria2 策略，支持端口跳跃每 30 秒换端口）；Surge 单端口 ✅ 真机实测；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测</td><td>Surge 配置行（含证书指纹，跳跃模式带 port-hopping）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测）</td></tr>
@@ -384,7 +384,7 @@ var PROTOCOLS = [
     desc: "AdGuard · 同端口双栈 · Surge / 官方 App · 真机实测", script: "trusttunnel.sh" },
   { id: "hysteria2", group: "udp", transport: "UDP", name: "Hysteria2",
     desc: "QUIC · 单端口真机实测 · 可选端口跳跃 30 秒（未实测）", script: "hysteria2.sh" },
-  { id: "vless", group: "tcp", transport: "TCP", name: "VLESS + XHTTP",
+  { id: "vless", group: "tcp", transport: "TCP", name: "VLESS + XHTTP + Cloudflare Tunnel",
     desc: "经 Cloudflare Tunnel · 全平台客户端", script: "vless-xhttp.sh" },
   { id: "anytls", group: "tcp", transport: "TCP", name: "AnyTLS",
     desc: "TLS 形态 · 只需一个 TCP 映射 · Surge 已真机实测", script: "anytls.sh" }

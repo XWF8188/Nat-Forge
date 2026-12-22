@@ -3,7 +3,7 @@
 > **English summary:** tunnel-forge is a one-line-command node installer.
 > Pick a protocol on the generator page, fill a few parameters, paste the
 > generated command into your VPS terminal, and it installs MASQUE
-> (volto, HTTP/3, Surge), VLESS + XHTTP behind a Cloudflare Tunnel
+> (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel + Cloudflare Tunnel
 > (all major clients), TrustTunnel (AdGuard, Surge / official app), or
 > Hysteria2 (QUIC/UDP, optional 30-second port hopping), or
 > AnyTLS (TCP, Surge field-tested). Pinned versions with checksum verification, isolated
@@ -19,10 +19,10 @@
 
 ## 快速开始
 
-打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2 在 UDP 栏，VLESS + XHTTP、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
+打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
 
 ```bash
-# VLESS + XHTTP（经 Cloudflare Tunnel；token 运行时隐藏输入）
+# VLESS + XHTTP + Cloudflare Tunnel + Cloudflare Tunnel（token 运行时隐藏输入）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
@@ -127,7 +127,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 
 | 协议 | 服务端 | 客户端 | 装完输出 |
 |---|---|---|---|
-| VLESS + XHTTP | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
+| VLESS + XHTTP + Cloudflare Tunnel | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
 | AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+，已真机实测）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+ 输出未真机实测；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
