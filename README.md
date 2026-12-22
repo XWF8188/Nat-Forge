@@ -3,7 +3,7 @@
 > **English summary:** tunnel-forge is a one-line-command node installer.
 > Pick a protocol on the generator page, fill a few parameters, paste the
 > generated command into your VPS terminal, and it installs MASQUE
-> (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel + Cloudflare Tunnel
+> (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel
 > (all major clients), TrustTunnel (AdGuard, Surge / official app), or
 > Hysteria2 (QUIC/UDP, optional 30-second port hopping), or
 > AnyTLS (TCP, Surge field-tested). Pinned versions with checksum verification, isolated
@@ -22,7 +22,7 @@
 打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
 
 ```bash
-# VLESS + XHTTP + Cloudflare Tunnel + Cloudflare Tunnel（token 运行时隐藏输入）
+# VLESS + XHTTP + Cloudflare Tunnel（token 运行时隐藏输入）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh

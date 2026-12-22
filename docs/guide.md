@@ -7,7 +7,7 @@
 
 - 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
 - 五种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏，AnyTLS 在 TCP 栏）：
-  - **VLESS + XHTTP + Cloudflare Tunnel + Cloudflare Tunnel**：经隧道对外，客户端连你的隧道域名 443，
+  - **VLESS + XHTTP + Cloudflare Tunnel**：经隧道对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
   - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 已真机实测能连；sing-box 1.15+ 按 volto 官方文档输出配置、尚未真机实测（v2rayN 的 MASQUE 是另一种协议，连不上）；

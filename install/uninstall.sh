@@ -1,5 +1,5 @@
 #!/bin/sh
-# tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP+Cloudflare Tunnel+Cloudflare Tunnel/ TrustTunnel / Hysteria2 / AnyTLS
+# tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP+Cloudflare Tunnel/ TrustTunnel / Hysteria2 / AnyTLS
 # 另保留旧版 Snell v6（snell-forge）的清理能力：生成器已移除 Snell 入口，
 # 但此前装过的机器仍可在此检测并卸载（PROTOCOL=snell 或菜单选择）。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
@@ -24,7 +24,7 @@ has() { case " $SELECTED " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 label() {
   case "$1" in
     masque) echo "MASQUE（volto）" ;;
-    vless) echo "VLESS + XHTTP + Cloudflare Tunnel + Cloudflare Tunnel" ;;
+    vless) echo "VLESS + XHTTP + Cloudflare Tunnel" ;;
     trusttunnel) echo "TrustTunnel" ;;
     hysteria2) echo "Hysteria2" ;;
     anytls) echo "AnyTLS" ;;
