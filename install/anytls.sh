@@ -229,7 +229,7 @@ cat > run.sh <<'EOS'
 set -eu
 cd /opt/anytls-forge
 . ./config.env
-exec /opt/anytls-forge/anytls-server -l "0.0.0.0:$PORT" -p "$PASSWORD"
+exec /opt/anytls-forge/anytls-server -l "[::]:$PORT" -p "$PASSWORD"
 EOS
 chmod 0755 run.sh
 safe_chown -R "root:$RUN_GROUP" "$INSTALL_DIR"

@@ -159,6 +159,11 @@ if command -v systemctl >/dev/null; then
     > installer.log 2>&1 || {
     echo "INSTALLER_FAILED" >&2; tail -30 installer.log; exit 7; }
   chmod 600 installer.log
+  # 官方安装器默认只监听 IPv4（0.0.0.0），改双栈 [::] 让 IPv6 地址也能连
+  if [ -f /etc/volto/config.toml ] && grep -q 'listen = "0.0.0.0:' /etc/volto/config.toml; then
+    sed -i 's/listen = "0.0.0.0:/listen = "[::]:/' /etc/volto/config.toml
+    systemctl restart volto || true
+  fi
   sleep 3
   echo "==STATUS=="
   systemctl is-active volto || true
@@ -276,7 +281,7 @@ chmod 0640 /etc/volto/key.pem
 PASSWORD=$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=')
 cat > /etc/volto/config.toml <<EOF
 [server]
-listen = "0.0.0.0:$INTERNAL_PORT"
+listen = "[::]:$INTERNAL_PORT"
 cert = "/etc/volto/cert.pem"
 key = "/etc/volto/key.pem"
 

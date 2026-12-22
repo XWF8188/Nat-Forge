@@ -204,7 +204,7 @@ PASSWORD=$(openssl rand 18 | openssl enc -base64 -A | tr '+/' '-_' | tr -d '=')
 # 配置（字段以官方 CONFIGURATION.md 为准；http1/http2/quic 全开，
 # 空节用官方默认值；forward direct；不允许访问内网）
 cat > vpn.toml <<EOF
-listen_address = "0.0.0.0:$INTERNAL_PORT"
+listen_address = "[::]:$INTERNAL_PORT"
 credentials_file = "credentials.toml"
 rules_file = "rules.toml"
 ipv6_available = true
