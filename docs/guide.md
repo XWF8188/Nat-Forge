@@ -22,7 +22,7 @@
   - **TUIC v5**：走 UDP 的 QUIC 协议，只需一个 UDP 端口映射，NAT 小鸡友好；
     客户端 Surge 用 `tuic-v5` 策略（uuid+password）。证书是脚本自签落盘 +
     指纹 pin，Surge 行带证书指纹、不用 skip-cert-verify。
-    注意：TUIC 客户端输出尚未真机实测，装完先测速验证。
+    注意：TUIC 的 Surge tuic-v5 行已真机实测；tuic:// / Clash / sing-box 输出未真机实测。
   - **AnyTLS**：走 TCP 的 TLS 形态协议，UDP 包在 TCP 隧道里转发，
     只需一个 TCP 端口映射，NAT 小鸡友好；客户端 Surge 已真机实测连通。
     两个先说清的限制：服务端自带自签证书且每次重启指纹变化，
@@ -43,7 +43,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口 / AnyTLS 已真机实测；Hysteria2 端口跳跃、TUIC 未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（VLESS；AnyTLS 分享链接/Clash 输出未真机实测）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
+| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口 / AnyTLS / TUIC 已真机实测；Hysteria2 端口跳跃未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（VLESS；AnyTLS 分享链接/Clash 输出未真机实测）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -157,7 +157,7 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
   Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 已真机实测连通
   （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查；
-- **TUIC**：Surge 整行复制导入（`名字 = tuic-v5, ...`，待真机实测）；
+- **TUIC**：Surge 整行复制导入（`名字 = tuic-v5, ...`，已真机实测）；
   行里的 `server-cert-fingerprint-sha256` 是证书指纹 pin，原样保留、不要删，
   也不要改成 skip-cert-verify。另有 tuic:// 分享链接、Clash YAML、sing-box JSON，
   均未真机实测，连不上先核对 UDP 映射与指纹是否复制完整；

@@ -349,7 +349,7 @@ HOST_OUT="${SERVER_HOST:-<server-ip>}"
 print_client_config() {
 echo ""
 echo "================ 客户端配置（TUIC v5）================"
-echo "-- Surge（tuic-v5，待真机实测）--"
+echo "-- Surge（tuic-v5，已真机实测）--"
 echo "$NODE_NAME = tuic-v5, $HOST_OUT, $PUBLIC_PORT, uuid=$UUID, password=$PASSWORD, alpn=h3, sni=$SNI, server-cert-fingerprint-sha256=$FP_HEX"
 echo "NOTE 证书指纹是唯一信任锚，原样保留；不要改成 skip-cert-verify 单独用。"
 echo ""

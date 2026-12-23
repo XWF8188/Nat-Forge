@@ -45,7 +45,7 @@
 # 端口跳跃版（每 30 秒换端口；需整段 UDP 直达，NAT 单映射机器不能用）：
 #   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
 
-# TUIC v5（UDP/QUIC，只需一个 UDP 映射；Surge tuic-v5 待真机实测；UUID/密码服务器自动生成）
+# TUIC v5（UDP/QUIC，只需一个 UDP 映射；Surge tuic-v5 已真机实测；UUID/密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh) \
   | env NODE_NAME='TUIC-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
@@ -128,7 +128,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
 | TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 | Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；Surge 单端口已真机实测连通（arm64 Alpine 容器）；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
-| TUIC v5 | Itsusinn/tuic tuic-server v2.4.0（musl 静态链接），QUIC/UDP，BBR 拥塞控制，[::] 双栈监听 | Surge `tuic-v5` 策略（uuid+password，alpn h3，UDP relay 默认支持；待真机实测）；tuic:// 分享链接 / Clash-Mihomo / sing-box 输出未真机实测 | Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON（均未真机实测） |
+| TUIC v5 | Itsusinn/tuic tuic-server v2.4.0（musl 静态链接），QUIC/UDP，BBR 拥塞控制，[::] 双栈监听 | Surge `tuic-v5` 策略（uuid+password，alpn h3，UDP relay 默认支持；已在 arm64 Alpine 容器经 IPv6 真机实测）；tuic:// 分享链接 / Clash-Mihomo / sing-box 输出未真机实测 | Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON（Surge 行已真机实测，其余未真机实测） |
 
 > TrustTunnel 是 TCP+UDP 双栈（HTTP/2 走 TCP、HTTP/3 走 UDP 同端口），生成器里只放 UDP 栏，避免同一协议两张卡看混。
 
@@ -255,7 +255,7 @@ AnyTLS（`install/anytls.sh`）：
   （独立 IP 放行整段；NAT 小鸡通常只有单个映射，只能单端口），且服务端
   端口段监听需要 nftables/iptables 与相应权限，LXC 容器可能被拒；
   单端口模式无此限制。v2rayN / Clash / sing-box 输出未真机实测。
-- TUIC v5 客户端输出均未真机实测（含 Surge tuic-v5 行）：服务端为
+- TUIC v5 的 tuic:// / Clash / sing-box 输出未真机实测（Surge tuic-v5 行已真机实测）：服务端为
   Itsusinn/tuic tuic-server v2.4.0，自签证书落盘 + 指纹 pin（Surge 行带
   `server-cert-fingerprint-sha256`，不用 skip-cert-verify）；tuic:// /
   Clash / sing-box 输出未实测。
