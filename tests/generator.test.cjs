@@ -45,7 +45,7 @@ assert.strictEqual(
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
 );
 // 指定协议非交互：四档 + 旧版 Snell 清理都走 uninstall.sh + PROTOCOL
-for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "anytls", "snell", "all"]) {
+for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "tuic", "anytls", "snell", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
@@ -60,7 +60,7 @@ assert.strictEqual(
   "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh"
 );
-for (const c of ["tf-a1b2c3", "all", "masque", "anytls"]) {
+for (const c of ["tf-a1b2c3", "all", "masque", "tuic", "anytls"]) {
   assert.strictEqual(
     buildInfoCommand(c),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
@@ -110,6 +110,19 @@ assert.strictEqual(
 );
 assert(!cmd.includes("PASSWORD"), "AnyTLS 密码不应进命令");
 
+// TUIC 命令拼接（UDP 栏；UUID/密码不进命令，服务器自动生成）
+cmd = buildCommand("tuic.sh", {
+  NODE_NAME: "TUIC-01", PUBLIC_PORT: "443", INTERNAL_PORT: "443", SERVER_HOST: "203.0.113.10",
+});
+assert.strictEqual(
+  cmd,
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh)" +
+    " | env NODE_NAME='TUIC-01' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
+    " SERVER_HOST='203.0.113.10' sh"
+);
+assert(!cmd.includes("PASSWORD") && !cmd.includes("UUID"), "TUIC UUID/密码不应进命令");
+
 // UUID 格式
 assert(/^[0-9a-f-]{36}$/.test(randomUuid()), "UUID 格式不对");
 
@@ -134,6 +147,11 @@ assert.strictEqual(byId.hysteria2.script, "hysteria2.sh");
 assert.strictEqual(byId.anytls.group, "tcp");
 assert.strictEqual(byId.anytls.transport, "TCP");
 assert.strictEqual(byId.anytls.script, "anytls.sh");
+assert.strictEqual(byId.tuic.group, "udp");
+assert.strictEqual(byId.tuic.transport, "UDP");
+assert.strictEqual(byId.tuic.script, "tuic.sh");
+assert(html.includes('id="form-tuic"'), "缺少 TUIC 表单");
+assert(html.includes("TUIC"), "兼容表缺少 TUIC 行");
 assert(html.includes('id="form-anytls"'), "缺少 AnyTLS 表单");
 assert(html.includes("AnyTLS"), "兼容表缺少 AnyTLS 行");
 
@@ -163,6 +181,16 @@ assert(uninstallSh.includes("anytls-forge"), "uninstall 未含 anytls 服务");
 const infoSh = fs.readFileSync(path.join(__dirname, "..", "install", "info.sh"), "utf8");
 assert(infoSh.includes("backfill_anytls"), "info 未含 AnyTLS 补档");
 assert(infoSh.includes("anytls"), "info 未含 anytls 入口");
+// TUIC 接入卸载与 info（自适应检测 / PROTOCOL / CODE / 补档）
+assert(uninstallSh.includes("/opt/tuic-forge"), "uninstall 未检测 TUIC");
+assert(uninstallSh.includes("tuic-forge"), "uninstall 未含 tuic 服务");
+assert(infoSh.includes("backfill_tuic"), "info 未含 TUIC 补档");
+assert(infoSh.includes("tuic"), "info 未含 tuic 入口");
+const tuicSh = fs.readFileSync(path.join(__dirname, "..", "install", "tuic.sh"), "utf8");
+assert(tuicSh.includes("v2.4.0"), "tuic.sh 未固定版本");
+assert(tuicSh.includes("tuic-v5"), "tuic.sh Surge 行缺 tuic-v5");
+assert(tuicSh.includes("server-cert-fingerprint-sha256"), "tuic.sh Surge 行缺证书指纹 pin");
+assert(tuicSh.includes("tf_save_node tuic"), "tuic.sh 未接入统一短码存档");
 const anytlsSh = fs.readFileSync(path.join(__dirname, "..", "install", "anytls.sh"), "utf8");
 assert(anytlsSh.includes("v0.0.13"), "anytls.sh 未固定版本");
 assert(anytlsSh.includes("skip-cert-verify=true"), "anytls.sh Surge 行缺 skip-cert-verify");

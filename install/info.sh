@@ -7,7 +7,7 @@
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh
 # 不带参数：菜单选择（全部 / 单个协议，q 退出）。
 # 带统一短码：| env CODE=tf-a1b2c3 sh   # 打印本机全部协议节点信息（参数形式也可）
-# 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2 / anytls；CODE=all 同全部
+# 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2 / tuic / anytls；CODE=all 同全部
 # 节点信息含密码/密钥，只存在本机 /etc/tunnel-forge/（0600），别外发。
 # 老节点（旧版脚本装的）无存档时会自动从现有配置读回参数补档并生成统一短码；
 # 公网 IP 自动探测填入（NAT 机器出站 IP 即公网入口 IP），探测失败才用
@@ -29,6 +29,7 @@ label() {
     vless) echo "VLESS + XHTTP + Cloudflare Tunnel" ;;
     trusttunnel) echo "TrustTunnel" ;;
     hysteria2) echo "Hysteria2" ;;
+    tuic) echo "TUIC v5" ;;
     anytls) echo "AnyTLS" ;;
     *) echo "$1" ;;
   esac
@@ -63,6 +64,7 @@ VOLTO_DIR="${TF_VOLTO_DIR:-/etc/volto}"
 VLESS_DIR="${TF_VLESS_DIR:-/opt/vless-xhttp}"
 TT_DIR="${TF_TT_DIR:-/opt/trusttunnel-xhttp}"
 HY2_DIR="${TF_HY2_DIR:-/opt/hysteria2-forge}"
+TUIC_DIR="${TF_TUIC_DIR:-/opt/tuic-forge}"
 AT_DIR="${TF_AT_DIR:-/opt/anytls-forge}"
 UNREC="<未记录>"
 
@@ -106,7 +108,7 @@ detect_public_ip() {
 # 已有存档若含 <server-ip> 占位，探测到公网 IP 后原地更新填入
 update_placeholder_archives() {
   NEED=0
-  for p in masque vless trusttunnel hysteria2 anytls; do
+  for p in masque vless trusttunnel hysteria2 tuic anytls; do
     if [ -f "$NODES_DIR/$p.txt" ] && grep -q '<server-ip>' "$NODES_DIR/$p.txt" 2>/dev/null; then
       NEED=1
     fi
@@ -116,7 +118,7 @@ update_placeholder_archives() {
     echo "未能自动探测公网 IP，已有存档保留 <server-ip> 占位，请按商家面板手动替换。"
     return 0
   fi
-  for p in masque vless trusttunnel hysteria2 anytls; do
+  for p in masque vless trusttunnel hysteria2 tuic anytls; do
     F="$NODES_DIR/$p.txt"
     [ -f "$F" ] && grep -q '<server-ip>' "$F" 2>/dev/null || continue
     TMPF="$NODES_DIR/.$p.ip.tmp"
@@ -369,6 +371,45 @@ backfill_hysteria2() {
   return $RC
 }
 
+backfill_tuic() {
+  CFG="$TUIC_DIR/config.toml"
+  [ -f "$CFG" ] || return 1
+  detect_public_ip || true
+  LISTEN=$(toml_str "$CFG" server)
+  PORT=$(echo "$LISTEN" | sed 's/.*://')
+  case "$PORT" in ''|*[!0-9]*) PORT="$UNREC" ;; esac
+  # [users] 段第一行：<uuid> = "<password>"
+  USERLINE=$(awk '/^\[users\]/{f=1;next} f && /=/{print;exit}' "$CFG")
+  UUID=$(echo "$USERLINE" | sed 's/[[:space:]]*=.*//' | tr -d ' \t\r')
+  PASSWORD=$(echo "$USERLINE" | sed 's/.*=[[:space:]]*"\([^"]*\)".*/\1/')
+  SNI=$(toml_str "$CFG" hostname)
+  CERT=$(toml_str "$CFG" certificate)
+  case "$CERT" in
+    /*) ;;
+    '') CERT="$TUIC_DIR/certs/cert.pem" ;;
+    *) CERT="$TUIC_DIR/$CERT" ;;
+  esac
+  FP=$(cert_fp "$CERT"); [ -n "$FP" ] || FP="$UNREC"
+  FP_HEX=$(echo "$FP" | tr -d ':' | tr 'A-F' 'a-f')
+  [ -n "$UUID" ] || UUID="$UNREC"
+  [ -n "$PASSWORD" ] || PASSWORD="$UNREC"
+  [ -n "$SNI" ] || SNI="tuic.internal"
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（TUIC v5，老节点补档）================"
+    echo "-- Surge（tuic-v5，待真机实测）--"
+    echo "TUIC-01 = tuic-v5, $SERVER_HOST, $PORT, uuid=$UUID, password=$PASSWORD, alpn=h3, sni=$SNI, server-cert-fingerprint-sha256=$FP_HEX"
+    echo ""
+    echo "-- tuic:// 分享链接（未真机实测）--"
+    echo "tuic://$UUID:$PASSWORD@$SERVER_HOST:$PORT?sni=$SNI&alpn=h3&congestion_control=bbr&udp_relay_mode=native&allow_insecure=1#TUIC-01"
+    backfill_note
+  } > "$TMP"
+  save_backfill tuic "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
 backfill_anytls() {
   CFG="$AT_DIR/config.env"
   [ -f "$CFG" ] || return 1
@@ -403,12 +444,13 @@ update_placeholder_archives
 [ -f "$NODES_DIR/vless.txt" ] || backfill_vless || true
 [ -f "$NODES_DIR/trusttunnel.txt" ] || backfill_trusttunnel || true
 [ -f "$NODES_DIR/hysteria2.txt" ] || backfill_hysteria2 || true
+[ -f "$NODES_DIR/tuic.txt" ] || backfill_tuic || true
 [ -f "$NODES_DIR/anytls.txt" ] || backfill_anytls || true
 # ---------- 补档结束 ----------
 
 
 PROTOS=""
-for p in masque vless trusttunnel hysteria2 anytls; do
+for p in masque vless trusttunnel hysteria2 tuic anytls; do
   [ -f "$NODES_DIR/$p.txt" ] && PROTOS="$PROTOS $p"
 done
 PROTOS=$(echo $PROTOS)
@@ -425,7 +467,7 @@ if [ -n "$CODE" ]; then
   case "$CODE" in
     all)
       print_all; exit 0 ;;
-    masque|vless|trusttunnel|hysteria2|anytls)
+    masque|vless|trusttunnel|hysteria2|tuic|anytls)
       if [ -f "$NODES_DIR/$CODE.txt" ]; then
         print_proto "$CODE"; exit 0
       fi
@@ -469,7 +511,7 @@ while :; do
   case "$CHOICE" in
     q) echo "已退出。"; exit 0 ;;
     all) print_all; exit 0 ;;
-    masque|vless|trusttunnel|hysteria2|anytls)
+    masque|vless|trusttunnel|hysteria2|tuic|anytls)
       if [ -f "$NODES_DIR/$CHOICE.txt" ]; then
         print_proto "$CHOICE"; exit 0
       fi

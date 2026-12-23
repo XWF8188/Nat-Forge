@@ -5,10 +5,11 @@
 > generated command into your VPS terminal, and it installs MASQUE
 > (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel
 > (all major clients), TrustTunnel (AdGuard, Surge / official app), or
-> Hysteria2 (QUIC/UDP, optional 30-second port hopping), or
+> Hysteria2 (QUIC/UDP, optional 30-second port hopping),
+> TUIC v5 (QUIC/UDP, Surge tuic-v5, not yet field-tested), or
 > AnyTLS (TCP, Surge field-tested). Pinned versions with checksum verification, isolated
 > directories/services, secrets never embedded in the command — the tunnel
-> token is prompted hidden at runtime, the MASQUE / TrustTunnel / Hysteria2 / AnyTLS passwords are generated
+> token is prompted hidden at runtime, the MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS passwords are generated
 > server-side.
 
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
@@ -19,7 +20,7 @@
 
 ## 快速开始
 
-打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
+打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2、TUIC 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
 
 ```bash
 # VLESS + XHTTP + Cloudflare Tunnel（token 运行时隐藏输入）
@@ -43,6 +44,11 @@
   | env NODE_NAME='HY2-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # 端口跳跃版（每 30 秒换端口；需整段 UDP 直达，NAT 单映射机器不能用）：
 #   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
+
+# TUIC v5（UDP/QUIC，只需一个 UDP 映射；Surge tuic-v5 待真机实测；UUID/密码服务器自动生成）
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh) \
+  | env NODE_NAME='TUIC-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
 # AnyTLS（TCP，只需一个 TCP 映射；Surge 已真机实测；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh \
@@ -88,7 +94,7 @@
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
 # 可选：跳过菜单指定协议，把末尾 | sh 改成 | env PROTOCOL=masque sh
-# （PROTOCOL=masque / vless / trusttunnel / hysteria2 / anytls / all；旧版 Snell 清理用 PROTOCOL=snell）
+# （PROTOCOL=masque / vless / trusttunnel / hysteria2 / tuic / anytls / all；旧版 Snell 清理用 PROTOCOL=snell）
 ```
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
@@ -99,6 +105,8 @@ TrustTunnel 停并禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhtt
 （官方默认 `/opt/trusttunnel` 实例不动）；Hysteria2 停并禁用
 `hysteria2-forge` 服务，删 `/opt/hysteria2-forge`（含程序、配置、证书）
 及日志、hysteria2 用户/组（官方默认 `/etc/hysteria` 不动）；
+TUIC 停并禁用 `tuic-forge` 服务，删 `/opt/tuic-forge`
+（含程序、配置、证书）及日志、tuic 用户/组；
 AnyTLS 停并禁用 `anytls-forge` 服务，删 `/opt/anytls-forge`
 （含程序与密码配置）及日志、anytls 用户/组。
 旧版 Snell（生成器已移除入口）此前装过的机器，卸载脚本仍能检测并清理
@@ -120,6 +128,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
 | TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
 | Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；Surge 单端口已真机实测连通（arm64 Alpine 容器）；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
+| TUIC v5 | Itsusinn/tuic tuic-server v2.4.0（musl 静态链接），QUIC/UDP，BBR 拥塞控制，[::] 双栈监听 | Surge `tuic-v5` 策略（uuid+password，alpn h3，UDP relay 默认支持；待真机实测）；tuic:// 分享链接 / Clash-Mihomo / sing-box 输出未真机实测 | Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON（均未真机实测） |
 
 > TrustTunnel 是 TCP+UDP 双栈（HTTP/2 走 TCP、HTTP/3 走 UDP 同端口），生成器里只放 UDP 栏，避免同一协议两张卡看混。
 
@@ -139,13 +148,13 @@ MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 | v2rayN / Xray `masque` | ❌ | 那是 CONNECT-IP（给 WARP 用），与本服务不同协议，填了也连不上 |
 | Clash/Mihomo | 未验证 | 不承诺能连 |
 
-服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，五个协议都支持。Hysteria2 / AnyTLS 官方二进制为静态链接 Go 程序。
+服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，六个协议都支持。Hysteria2 / AnyTLS 官方二进制为静态链接 Go 程序，TUIC 为 musl 静态链接。
 TrustTunnel 官方预编译包为静态链接（static-pie），已在 arm64 Alpine 容器真机实测连通；
 独立目录 `/opt/trusttunnel-xhttp`、服务名 `trusttunnel-xhttp`，不碰官方默认实例。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
 （官方静态二进制 + 自签证书 + OpenRC 服务）。
 
-五个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
+六个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
 或已有实例就停下报错、绝不擅自换端口、下载固定版本并校验 SHA256
 （volto 安装器自带 release 签名校验）。
 
@@ -197,6 +206,17 @@ Hysteria2（`install/hysteria2.sh`）：
 | `SERVER_HOST` | 否 | 公网 IP/域名；NAT 机器建议填 |
 | `NODE_NAME` / `SNI` | 否 | 节点名 / 自签证书 SNI（默认 hysteria.internal） |
 
+TUIC（`install/tuic.sh`）：
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `PUBLIC_PORT` | 否（443） | 客户端连的 UDP 公网端口；NAT 填映射外侧端口，只需一个 UDP 映射 |
+| `INTERNAL_PORT` | 否（同公网） | 服务端监听的 UDP 内部端口（[::] 双栈）；NAT 填映射内侧端口 |
+| `UUID` | 否 | 留空自动生成；自带时须为标准 UUID 格式 |
+| `PASSWORD` | 否 | 留空自动生成（建议留空，密码不进命令）；自带时只能含字母数字 `. _ ~ -` |
+| `SERVER_HOST` | 否 | 公网 IP/域名；NAT 机器建议填 |
+| `NODE_NAME` / `SNI` | 否 | 节点名 / 自签证书 SNI（默认 tuic.internal） |
+
 AnyTLS（`install/anytls.sh`）：
 
 | 变量 | 必填 | 说明 |
@@ -210,15 +230,16 @@ AnyTLS（`install/anytls.sh`）：
 ## 安全说明
 
 - **秘密不进命令**：Tunnel token 运行时隐藏输入（不显示、不进 shell 历史），
-  MASQUE / TrustTunnel / Hysteria2 / AnyTLS 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
+  MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
 - **`curl | sh` 的信任**：命令从本仓库 main 分支拉脚本，等于信任仓库当前内容。
   不放心就先看脚本源码（生成器页面有链接），或下载到文件审完再跑；
   脚本下载的程序固定版本并校验 SHA256（volto 另有 release 签名校验）。
-- **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel / Hysteria2 / AnyTLS 密码和证书指纹，
+- **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 密码和证书指纹，
   别发公开群；证书指纹是信任锚，不要用 `skip-cert-verify` 代替。
 - **撤销**：用卸载脚本删掉服务与目录（VLESS：`/opt/vless-xhttp`；
   MASQUE：`/etc/volto` 与 volto 服务；TrustTunnel：`/opt/trusttunnel-xhttp`
   与 trusttunnel-xhttp 服务；Hysteria2：`/opt/hysteria2-forge` 与 hysteria2-forge 服务；
+  TUIC：`/opt/tuic-forge` 与 tuic-forge 服务；
   AnyTLS：`/opt/anytls-forge` 与 anytls-forge 服务），并在 Cloudflare 后台删除 Tunnel。
 
 ## 已知限制
@@ -234,6 +255,10 @@ AnyTLS（`install/anytls.sh`）：
   （独立 IP 放行整段；NAT 小鸡通常只有单个映射，只能单端口），且服务端
   端口段监听需要 nftables/iptables 与相应权限，LXC 容器可能被拒；
   单端口模式无此限制。v2rayN / Clash / sing-box 输出未真机实测。
+- TUIC v5 客户端输出均未真机实测（含 Surge tuic-v5 行）：服务端为
+  Itsusinn/tuic tuic-server v2.4.0，自签证书落盘 + 指纹 pin（Surge 行带
+  `server-cert-fingerprint-sha256`，不用 skip-cert-verify）；tuic:// /
+  Clash / sing-box 输出未实测。
 - AnyTLS Surge 已真机实测连通（arm64 Alpine 容器）；anytls:// / Clash / sing-box 输出未实测。
   服务端 anytls-server 无证书参数、自带空 SAN 自签证书且每次重启指纹变化，
   无法指纹 pin，客户端只能 `skip-cert-verify=true`，即不验证服务端身份、
@@ -247,7 +272,7 @@ AnyTLS（`install/anytls.sh`）：
 
 本项目是通用的服务器部署工具，请仅在你拥有或获授权管理的服务器上使用，
 并遵守所在地区法律法规与服务商条款。使用者自行承担使用后果。
-与 Surge、Cloudflare、Xray、volto、TrustTunnel、Hysteria、AnyTLS 等上游项目无隶属关系。
+与 Surge、Cloudflare、Xray、volto、TrustTunnel、Hysteria、TUIC、AnyTLS 等上游项目无隶属关系。
 
 ## 许可证
 
