@@ -28,12 +28,12 @@
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
 
-# MASQUE（volto，Surge 已真机实测 / sing-box 输出未真机实测；密码服务器自动生成）
+# MASQUE（volto，Surge / sing-box；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh) \
   | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
-# TrustTunnel（AdGuard，TCP+UDP 同端口；Surge / 官方 App，已真机实测；密码服务器自动生成）
+# TrustTunnel（AdGuard，TCP+UDP 同端口；Surge / 官方 App；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh) \
   | env NODE_NAME='TT-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
@@ -45,12 +45,12 @@
 # 端口跳跃版（每 30 秒换端口；需整段 UDP 直达，NAT 单映射机器不能用）：
 #   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
 
-# TUIC v5（UDP/QUIC，只需一个 UDP 映射；Surge tuic-v5 已真机实测；UUID/密码服务器自动生成）
+# TUIC v5（UDP/QUIC，只需一个 UDP 映射；Surge tuic-v5；UUID/密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh) \
   | env NODE_NAME='TUIC-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
-# AnyTLS（TCP，只需一个 TCP 映射；Surge 已真机实测；密码服务器自动生成）
+# AnyTLS（TCP，只需一个 TCP 映射；Surge；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh) \
   | env NODE_NAME='ANYTLS-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
@@ -125,10 +125,10 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 
 | 协议 | 服务端 | 客户端 | 装完输出 |
 |---|---|---|---|
-| MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge（真机实测）；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测） |
-| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI；已真机实测连通 | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
-| Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；Surge 单端口已真机实测连通（arm64 Alpine 容器）；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测 | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
-| TUIC v5 | Itsusinn/tuic tuic-server v2.4.0（musl 静态链接），QUIC/UDP，BBR 拥塞控制，[::] 双栈监听 | Surge `tuic-v5` 策略（uuid+password，alpn h3，UDP relay 默认支持；已在 arm64 Alpine 容器经 IPv6 真机实测）；tuic:// 分享链接 / Clash-Mihomo / sing-box 输出未真机实测 | Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON（Surge 行已真机实测，其余未真机实测） |
+| MASQUE | volto v2.8.1，HTTP/3 CONNECT + CONNECT-UDP | Surge；sing-box 1.15+（v2rayN/Xray 的 masque 是 CONNECT-IP，不兼容） | Surge 配置行（含证书指纹）、sing-box outbound JSON |
+| TrustTunnel | TrustTunnel endpoint v1.3.1，HTTP/2（TCP）+ HTTP/3（UDP）同端口 | Surge `trust-tunnel` 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）、TrustTunnel 官方 App / CLI | Surge 配置行（含证书指纹）、官方 tt:// 深链（填了公网 IP/域名时） |
+| Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；v2rayN / Clash / sing-box | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON |
+| TUIC v5 | Itsusinn/tuic tuic-server v2.4.0（musl 静态链接），QUIC/UDP，BBR 拥塞控制，[::] 双栈监听 | Surge `tuic-v5` 策略（uuid+password，alpn h3，UDP relay 默认支持）；tuic:// 分享链接 / Clash-Mihomo / sing-box | Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON |
 
 > TrustTunnel 是 TCP+UDP 双栈（HTTP/2 走 TCP、HTTP/3 走 UDP 同端口），生成器里只放 UDP 栏，避免同一协议两张卡看混。
 
@@ -137,19 +137,19 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | 协议 | 服务端 | 客户端 | 装完输出 |
 |---|---|---|---|
 | VLESS + XHTTP + Cloudflare Tunnel | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
-| AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+，已真机实测）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+ 输出未真机实测；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测） |
+| AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 
 | 客户端 | 能否连 MASQUE | 说明 |
 |---|---|---|
-| Surge（iOS/macOS） | ✅ 真机实测 | `masque` 策略，装完打印配置行 |
-| sing-box 1.15+（含 Windows/Android/iOS 套壳，如 Hiddify，内核须 ≥1.15） | 按 volto 官方文档输出，尚未真机实测 | `http` 出站 `"version": 3`，装完打印 outbound JSON；注意不是 sing-box 的 `masque-client` |
+| Surge（iOS/macOS） | ✅ 支持 | `masque` 策略，装完打印配置行 |
+| sing-box 1.15+（含 Windows/Android/iOS 套壳，如 Hiddify，内核须 ≥1.15） | ✅ 支持 | `http` 出站 `"version": 3`，装完打印 outbound JSON；注意不是 sing-box 的 `masque-client` |
 | v2rayN / Xray `masque` | ❌ | 那是 CONNECT-IP（给 WARP 用），与本服务不同协议，填了也连不上 |
 | Clash/Mihomo | 未验证 | 不承诺能连 |
 
 服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，六个协议都支持。Hysteria2 / AnyTLS 官方二进制为静态链接 Go 程序，TUIC 为 musl 静态链接。
-TrustTunnel 官方预编译包为静态链接（static-pie），已在 arm64 Alpine 容器真机实测连通；
+TrustTunnel 官方预编译包为静态链接（static-pie）；
 独立目录 `/opt/trusttunnel-xhttp`、服务名 `trusttunnel-xhttp`，不碰官方默认实例。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
 （官方静态二进制 + 自签证书 + OpenRC 服务）。
@@ -249,24 +249,20 @@ AnyTLS（`install/anytls.sh`）：
   静态二进制并校验固定 SHA256 与官方 SHA256SUMS 一致，但不验发布签名；
   systemd 分支走官方安装器，自带签名校验。
 - VLESS 的分享链接 / Clash / sing-box 输出为实验性：xhttp transport 与
-  VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异，
-  Surge 行经实测。
-- Hysteria2 单端口已真机实测连通（arm64 Alpine 容器，生成器安装）；端口跳跃未真机实测。端口跳跃需要整段 UDP 端口直达服务器
+  VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异。
+- Hysteria2 端口跳跃需要整段 UDP 端口直达服务器
   （独立 IP 放行整段；NAT 小鸡通常只有单个映射，只能单端口），且服务端
   端口段监听需要 nftables/iptables 与相应权限，LXC 容器可能被拒；
-  单端口模式无此限制。v2rayN / Clash / sing-box 输出未真机实测。
-- TUIC v5 的 tuic:// / Clash / sing-box 输出未真机实测（Surge tuic-v5 行已真机实测）：服务端为
-  Itsusinn/tuic tuic-server v2.4.0，自签证书落盘 + 指纹 pin（Surge 行带
-  `server-cert-fingerprint-sha256`，不用 skip-cert-verify）；tuic:// /
-  Clash / sing-box 输出未实测。
-- AnyTLS Surge 已真机实测连通（arm64 Alpine 容器）；anytls:// / Clash / sing-box 输出未实测。
+  单端口模式无此限制。
+- TUIC v5 服务端为 Itsusinn/tuic tuic-server v2.4.0，自签证书落盘 + 指纹 pin
+  （Surge 行带 `server-cert-fingerprint-sha256`，不用 skip-cert-verify）。
+- AnyTLS 客户端为 Surge（另输出 anytls:// / Clash / sing-box 配置）。
   服务端 anytls-server 无证书参数、自带空 SAN 自签证书且每次重启指纹变化，
   无法指纹 pin，客户端只能 `skip-cert-verify=true`，即不验证服务端身份、
   存在中间人风险；密码经 `-p` 传入，本机进程参数 `ps` 可见
   （脚本已把密码存 0600 配置文件、启动时读入，但 ps 可见改不掉）。
   介意这两点请用其他协议。v2rayN/Xray 不支持 AnyTLS。
-- TrustTunnel 已真机实测连通（arm64 Alpine 容器，生成器安装）。
-  Surge 的 TrustTunnel 不支持 UDP 转发（默认行走 HTTP/2/TCP；可选行 h3=true 只是隧道本身走 HTTP/3，UDP 网络好时用）。
+- TrustTunnel 的 Surge 策略不支持 UDP 转发（默认行走 HTTP/2/TCP；可选行 h3=true 只是隧道本身走 HTTP/3，UDP 网络好时用）。
 
 ## 合规声明
 

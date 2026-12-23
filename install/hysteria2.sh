@@ -1,7 +1,7 @@
 #!/bin/sh
 # tunnel-forge: Hysteria2 一键安装（UDP / QUIC）
 # 客户端：Surge hysteria2 策略（优先）；另打印 hysteria2:// 分享链接
-#   （v2rayN 等）、Clash/Mihomo YAML、sing-box JSON，后三者尚未真机实测。
+#   （v2rayN 等）、Clash/Mihomo YAML、sing-box JSON。
 # 端口跳跃：可选。服务端 listen 写端口段，客户端每 30 秒在段内换端口
 #   （Surge port-hopping + port-hopping-interval=30）。需要一整段 UDP
 #   端口直达服务器：独立 IP 放行整段 UDP；NAT 小鸡通常只有单个映射，
@@ -188,7 +188,7 @@ install -m 0755 "$ASSET" "$INSTALL_DIR/hysteria"
 "$INSTALL_DIR/hysteria" version 2>/dev/null | grep -i '^Version' || true
 cd "$INSTALL_DIR"
 
-# 专用系统用户；建组/入组验证同 trusttunnel.sh（真机教训）
+# 专用系统用户；建组/入组验证同 trusttunnel.sh（实际教训）
 RUN_USER=hysteria2
 RUN_GROUP=hysteria2
 group_exists() {
@@ -390,14 +390,14 @@ else
   echo "$NODE_NAME = hysteria2, $HOST_OUT, $PUBLIC_PORT, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP_HEX$OBFS_SURGE"
 fi
 echo ""
-echo "-- hysteria2:// 分享链接（v2rayN 等导入；未真机实测）--"
+echo "-- hysteria2:// 分享链接（v2rayN 等导入）--"
 if [ "$PORT_HOPPING" = 1 ]; then
   echo "hysteria2://$PASSWORD@$HOST_OUT:$PUB_START/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI&mport=$PUBLIC_PORT_RANGE&mportHopInt=$HOP_INTERVAL$OBFS_LINK#$NODE_NAME"
 else
   echo "hysteria2://$PASSWORD@$HOST_OUT:$PUBLIC_PORT/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI$OBFS_LINK#$NODE_NAME"
 fi
 echo ""
-echo "-- Clash/Mihomo YAML（未真机实测）--"
+echo "-- Clash/Mihomo YAML --"
 echo "proxies:"
 echo "  - name: $NODE_NAME"
 echo "    type: hysteria2"
@@ -414,7 +414,7 @@ echo "    sni: $SNI"
 echo "    skip-cert-verify: true"
 echo "    fingerprint: $FP_HEX$OBFS_CLASH"
 echo ""
-echo "-- sing-box outbound JSON（未真机实测）--"
+echo "-- sing-box outbound JSON --"
 if [ "$PORT_HOPPING" = 1 ]; then
   PORTS_JSON="\"server_ports\": [\"$PUB_START:$PUB_END\"], \"hop_interval\": \"${HOP_INTERVAL}s\","
 else

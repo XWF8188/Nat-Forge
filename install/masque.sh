@@ -1,5 +1,5 @@
 #!/bin/sh
-# tunnel-forge: MASQUE（volto）一键安装（客户端：Surge masque 策略已真机实测 / sing-box 1.15+ http 出站 version 3 按 volto 官方文档输出、尚未真机实测；
+# tunnel-forge: MASQUE（volto）一键安装（客户端：Surge masque 策略 / sing-box 1.15+ http 出站 version 3；
 #   v2rayN/Xray 的 masque 是 CONNECT-IP，不同协议，连不上）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
@@ -118,7 +118,7 @@ print_singbox() { # print_singbox <host> <password>
   [ -n "$SB_PIN" ] || SB_PIN="<cert-sha256-base64>"
   SB_TAG=$(printf '%s' "$NODE_NAME" | sed 's/\\/\\\\/g; s/"/\\"/g')
   echo ""
-  echo "-- sing-box outbound（需 sing-box 1.15+；粘进配置 outbounds 数组；按 volto 官方文档输出，尚未真机实测）--"
+  echo "-- sing-box outbound（需 sing-box 1.15+；粘进配置 outbounds 数组）--"
   cat <<EOF
 {
   "type": "http",
@@ -224,11 +224,11 @@ install -m 0755 "$BIN_SRC" /usr/local/bin/volto
 
 # 专用系统用户（无登录 shell、无家目录）：先建组再建用户并验证。
 # 容器环境可能建不出用户/组（如只读 /etc/passwd），此时降级 root 运行，
-# 不让 chown unknown user/group 把脚本打断（真机已踩过这个坑）。
+# 不让 chown unknown user/group 把脚本打断（实际踩过这个坑）。
 RUN_USER=volto
 RUN_GROUP=volto
 # 组存在性必须查组数据库：id -g <user> 查的是该用户的主组 gid，
-# 用户存在但同名组不存在时它照样成功，会误判（真机已踩过这个坑）。
+# 用户存在但同名组不存在时它照样成功，会误判（实际踩过这个坑）。
 group_exists() {
   if command -v getent >/dev/null 2>&1; then
     getent group "$1" >/dev/null 2>&1 && return 0
@@ -243,7 +243,7 @@ addgroup -S volto 2>/dev/null || true
 if ! id volto >/dev/null 2>&1; then
   adduser -S -D -H -G volto -s /sbin/nologin volto 2>/dev/null || true
 fi
-# 用户可能已存在但主组是 nogroup、不在 volto 组（真机已踩过：文件
+# 用户可能已存在但主组是 nogroup、不在 volto 组（实际踩过：文件
 # root:volto 0640 它读不了，服务启动即崩）。强制加入组并验证成员关系。
 if id -u volto >/dev/null 2>&1 && group_exists volto; then
   adduser volto volto 2>/dev/null || true
@@ -326,7 +326,7 @@ depend() { need net; after firewall; }
 EOS
 chmod +x /etc/init.d/volto
 # 日志文件必须预先建好并归运行用户：/var/log 一般 root 所有，
-# volto 无权在里面建文件，supervise-daemon 会直接起不来（真机已踩过）。
+# volto 无权在里面建文件，supervise-daemon 会直接起不来（实际踩过）。
 touch /var/log/volto.log
 safe_chown "$RUN_USER:$RUN_GROUP" /var/log/volto.log
 chmod 0644 /var/log/volto.log

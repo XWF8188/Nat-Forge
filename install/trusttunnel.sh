@@ -1,7 +1,7 @@
 #!/bin/sh
 # tunnel-forge: TrustTunnel（AdGuard）一键安装
 # 客户端：Surge trust-tunnel 策略（默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发 Surge 不支持）；
-#   官方 tt:// 深链（TrustTunnel App / CLI 客户端）。已真机实测连通。
+#   官方 tt:// 深链（TrustTunnel App / CLI 客户端）。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh) \
@@ -150,7 +150,7 @@ install -m 0755 "$ASSET/trusttunnel_endpoint" "$INSTALL_DIR/trusttunnel_endpoint
 cd "$INSTALL_DIR"
 
 # 专用系统用户（无登录 shell、无家目录）；建不出来降级 root。
-# 组存在性查组数据库、强制加入组，教训同 masque.sh（真机踩过）。
+# 组存在性查组数据库、强制加入组，教训同 masque.sh（实际踩过）。
 RUN_USER=trusttunnel
 RUN_GROUP=trusttunnel
 group_exists() {

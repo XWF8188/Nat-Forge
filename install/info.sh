@@ -218,7 +218,7 @@ backfill_masque() {
     echo "-- Surge --"
     echo "MASQUE-01 = masque, $SERVER_HOST, $PORT, sni=$SNI, server-cert-fingerprint-sha256=$FP, username=$USERNAME, password=$PASSWORD"
     echo ""
-    echo "-- sing-box outbound JSON（未真机实测）--"
+    echo "-- sing-box outbound JSON --"
     cat <<EOF
 {
   "type": "http",
@@ -351,7 +351,7 @@ backfill_hysteria2() {
         echo "HY2-01 = hysteria2, $SERVER_HOST, $PSTART, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP, port-hopping=\"$PORTSPEC\", port-hopping-interval=30$OBFS_SURGE"
         echo "NOTE 配置为端口跳跃段 $PORTSPEC（内部段）；公网段未记录，需整段 UDP 映射且与内部段对应。"
         echo ""
-        echo "-- hysteria2:// 分享链接（未真机实测）--"
+        echo "-- hysteria2:// 分享链接 --"
         echo "hysteria2://$PASSWORD@$SERVER_HOST:$PSTART/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI&mport=$PORTSPEC&mportHopInt=30$OBFS_LINK#HY2-01"
         ;;
       ''|*[!0-9]*)
@@ -360,7 +360,7 @@ backfill_hysteria2() {
       *)
         echo "HY2-01 = hysteria2, $SERVER_HOST, $PORTSPEC, password=$PASSWORD, sni=$SNI, server-cert-fingerprint-sha256=$FP$OBFS_SURGE"
         echo ""
-        echo "-- hysteria2:// 分享链接（未真机实测）--"
+        echo "-- hysteria2:// 分享链接 --"
         echo "hysteria2://$PASSWORD@$SERVER_HOST:$PORTSPEC/?insecure=1&pinSHA256=$FP_HEX&sni=$SNI$OBFS_LINK#HY2-01"
         ;;
     esac
@@ -398,10 +398,10 @@ backfill_tuic() {
   {
     echo ""
     echo "================ 客户端配置（TUIC v5，老节点补档）================"
-    echo "-- Surge（tuic-v5，待真机实测）--"
+    echo "-- Surge（tuic-v5）--"
     echo "TUIC-01 = tuic-v5, $SERVER_HOST, $PORT, uuid=$UUID, password=$PASSWORD, alpn=h3, sni=$SNI, server-cert-fingerprint-sha256=$FP_HEX"
     echo ""
-    echo "-- tuic:// 分享链接（未真机实测）--"
+    echo "-- tuic:// 分享链接 --"
     echo "tuic://$UUID:$PASSWORD@$SERVER_HOST:$PORT?sni=$SNI&alpn=h3&congestion_control=bbr&udp_relay_mode=native&allow_insecure=1#TUIC-01"
     backfill_note
   } > "$TMP"
@@ -428,7 +428,7 @@ backfill_anytls() {
     echo "ANYTLS-01 = anytls, $SERVER_HOST, $PORT, password=$PASSWORD, sni=$SNI, skip-cert-verify=true"
     echo "NOTE anytls-server 自带自签证书且每次重启指纹变化，无法指纹 pin，只能 skip-cert-verify=true（不验证服务端身份，有中间人风险）。"
     echo ""
-    echo "-- anytls:// 分享链接（未真机实测）--"
+    echo "-- anytls:// 分享链接 --"
     echo "anytls://$PASSWORD@$SERVER_HOST:$PORT/?sni=$SNI&insecure=1#ANYTLS-01"
     backfill_note
   } > "$TMP"

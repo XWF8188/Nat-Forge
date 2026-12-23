@@ -2,9 +2,9 @@
 # tunnel-forge: AnyTLS 一键安装（TCP，UDP 走 TCP 隧道转发）
 # 服务端：官方参考实现 anytls/anytls-go 的 anytls-server（静态链接 Go，
 #   Alpine/OpenRC 与 Debian/Ubuntu systemd 都可跑）。固定版本 + SHA256 校验。
-# 客户端：Surge anytls 策略（v2，iOS 5.17.0+/Mac 6.4.3+，优先，已真机实测）；
+# 客户端：Surge anytls 策略（v2，iOS 5.17.0+/Mac 6.4.3+，优先）；
 #   另打印 anytls:// 分享链接、Clash/Mihomo YAML、sing-box JSON，
-#   后三者尚未真机实测。v2rayN/Xray 不支持 AnyTLS。
+#   v2rayN/Xray 不支持 AnyTLS。
 # 证书限制（如实标注）：anytls-server 无证书参数，自带空 SAN 自签证书、
 #   每次重启指纹变化，无法做指纹 pin，所以 Surge 行必须
 #   skip-cert-verify=true、sni=anytls.internal（服务端不校验 SNI）。
@@ -173,7 +173,7 @@ install -m 0755 extract/anytls-server "$INSTALL_DIR/anytls-server"
 cd "$INSTALL_DIR"
 
 # 专用系统用户（无登录 shell、无家目录）；建不出来降级 root。
-# 组存在性查组数据库、强制加入组，教训同 masque.sh（真机踩过）。
+# 组存在性查组数据库、强制加入组，教训同 masque.sh（实际踩过）。
 RUN_USER=anytls
 RUN_GROUP=anytls
 group_exists() {
@@ -329,10 +329,10 @@ echo "-- Surge --"
 echo "$NODE_NAME = anytls, $HOST_OUT, $PUBLIC_PORT, password=$PASSWORD, sni=$SNI, skip-cert-verify=true"
 echo "NOTE anytls-server 自带自签证书且每次重启指纹变化，无法指纹 pin，只能 skip-cert-verify=true（不验证服务端身份，有中间人风险）。"
 echo ""
-echo "-- anytls:// 分享链接（Shadowrocket 等导入；未真机实测）--"
+echo "-- anytls:// 分享链接（Shadowrocket 等导入）--"
 echo "anytls://$PASSWORD@$HOST_OUT:$PUBLIC_PORT/?sni=$SNI&insecure=1#$NODE_NAME"
 echo ""
-echo "-- Clash/Mihomo YAML（未真机实测）--"
+echo "-- Clash/Mihomo YAML --"
 echo "proxies:"
 echo "  - name: $NODE_NAME"
 echo "    type: anytls"
@@ -343,7 +343,7 @@ echo "    sni: $SNI"
 echo "    skip-cert-verify: true"
 echo "    udp: true"
 echo ""
-echo "-- sing-box outbound JSON（未真机实测，需 sing-box 1.12+）--"
+echo "-- sing-box outbound JSON（需 sing-box 1.12+）--"
 cat <<EOF
 {
   "type": "anytls",

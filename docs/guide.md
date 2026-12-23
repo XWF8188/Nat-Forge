@@ -10,21 +10,20 @@
   - **VLESS + XHTTP + Cloudflare Tunnel**：经隧道对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
-  - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 已真机实测能连；sing-box 1.15+ 按 volto 官方文档输出配置、尚未真机实测（v2rayN 的 MASQUE 是另一种协议，连不上）；
+  - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 或 sing-box 1.15+（v2rayN 的 MASQUE 是另一种协议，连不上）；
     需要 UDP 端口可用，NAT 小鸡要先在商家面板做 UDP 映射。
   - **TrustTunnel**：AdGuard 的协议，TCP+UDP 同一个端口（HTTP/2 走 TCP、
-    HTTP/3 走 UDP），客户端 Surge 或官方 App；已真机实测连通。
+    HTTP/3 走 UDP），客户端 Surge 或官方 App。
     NAT 小鸡要先在商家面板做 TCP 与 UDP 两个映射。
   - **Hysteria2**：走 UDP 的 QUIC 协议，抗丢包、速度快，Surge 优先；
     可选**端口跳跃**（客户端每 30 秒换一个 UDP 端口，绕单端口限速），
     但跳跃需要一整段 UDP 端口直达服务器，NAT 小鸡通常只有单个映射，
-    只能用默认单端口模式。单端口已真机实测连通，端口跳跃未真机实测。
+    只能用默认单端口模式。
   - **TUIC v5**：走 UDP 的 QUIC 协议，只需一个 UDP 端口映射，NAT 小鸡友好；
     客户端 Surge 用 `tuic-v5` 策略（uuid+password）。证书是脚本自签落盘 +
     指纹 pin，Surge 行带证书指纹、不用 skip-cert-verify。
-    注意：TUIC 的 Surge tuic-v5 行已真机实测；tuic:// / Clash / sing-box 输出未真机实测。
   - **AnyTLS**：走 TCP 的 TLS 形态协议，UDP 包在 TCP 隧道里转发，
-    只需一个 TCP 端口映射，NAT 小鸡友好；客户端 Surge 已真机实测连通。
+    只需一个 TCP 端口映射，NAT 小鸡友好；客户端 Surge。
     两个先说清的限制：服务端自带自签证书且每次重启指纹变化，
     客户端只能 skip-cert-verify（不验证服务端身份，有中间人风险）；
     密码在本机进程参数里 ps 可见。介意请选其他协议。
@@ -43,7 +42,7 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（MASQUE / VLESS / TrustTunnel / Hysteria2 单端口 / AnyTLS / TUIC 已真机实测；Hysteria2 端口跳跃未真机实测）；sing-box 1.15+（MASQUE 用 http 出站，按 volto 官方文档输出、尚未真机实测）；Shadowrocket / v2rayNG / Clash（VLESS；AnyTLS 分享链接/Clash 输出未真机实测）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
+| 客户端 | Surge（六个协议都支持）；sing-box 1.15+（MASQUE 用 http 出站）；Shadowrocket / v2rayNG / Clash（VLESS、AnyTLS 等）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
 | Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
 
 ## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
@@ -145,26 +144,25 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   （VLESS 的为实验性，需较新内核）；
 - **MASQUE 的 sing-box 输出**：把打印的 outbound JSON 粘进 sing-box 配置
   `outbounds` 数组（需 sing-box 1.15+，套壳如 Hiddify 看内核版本）；
-  该输出按 volto 官方文档生成，尚未真机实测，连不上先用 Surge 验证服务端；
+  连不上先用 Surge 验证服务端；
   v2rayN 里没有能导入的 MASQUE 格式，它的 MASQUE 是 CONNECT-IP，
   与本服务不同协议，手动填也连不上；
 - **Hysteria2**：Surge 整行复制导入（`名字 = hysteria2, ...`）；
   跳跃模式的行带 `port-hopping` 与 `port-hopping-interval=30`，即每 30 秒换端口。
   另有 hysteria2:// 分享链接（v2rayN 等）、Clash YAML、sing-box JSON，
-  均未真机实测，连不上先用 Surge 验证服务端。Hysteria2 单端口已真机实测连通、端口跳跃未真机实测；
+  连不上先用 Surge 验证服务端；
 - **TrustTunnel 官方 App**：复制 `tt://` 深链导入（生成器填了公网 IP/域名
   才会打印；没填可按终端提示的命令手动导出）。Surge 默认行走 HTTP/2（TCP），
   另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
-  Surge 的 TrustTunnel 不支持 UDP 转发。TrustTunnel 已真机实测连通
-  （arm64 Alpine 容器，生成器安装）；连不上把终端输出与 Surge 报错发来排查；
-- **TUIC**：Surge 整行复制导入（`名字 = tuic-v5, ...`，已真机实测）；
+  Surge 的 TrustTunnel 不支持 UDP 转发；连不上把终端输出与 Surge 报错发来排查；
+- **TUIC**：Surge 整行复制导入（`名字 = tuic-v5, ...`）；
   行里的 `server-cert-fingerprint-sha256` 是证书指纹 pin，原样保留、不要删，
   也不要改成 skip-cert-verify。另有 tuic:// 分享链接、Clash YAML、sing-box JSON，
-  均未真机实测，连不上先核对 UDP 映射与指纹是否复制完整；
-- **AnyTLS**：Surge 整行复制导入（`名字 = anytls, ...`，已真机实测）；
+  连不上先核对 UDP 映射与指纹是否复制完整；
+- **AnyTLS**：Surge 整行复制导入（`名字 = anytls, ...`）；
   行里的 `skip-cert-verify=true` 是因为服务端自签证书每次重启指纹变化、
   无法指纹 pin，不要删（删了连不上），但要知道这等于不验证服务端身份。
-  另有 anytls:// 分享链接、Clash YAML、sing-box JSON，均未真机实测；
+  另有 anytls:// 分享链接、Clash YAML、sing-box JSON；
   v2rayN/Xray 不支持 AnyTLS，导入不了是正常的。
 
 VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：

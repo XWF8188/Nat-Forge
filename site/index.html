@@ -285,7 +285,7 @@
         <input id="u-internal" type="number" value="443" min="1" max="65535">
         <p class="hint">服务端监听端口。无 NAT 与公网相同；NAT 填映射的内侧端口。</p></div>
     </div>
-    <p class="hint">TUIC v5 的 Surge tuic-v5 行已真机实测（arm64 Alpine，IPv6）；tuic:// / Clash / sing-box 输出未真机实测；证书为自签+指纹 pin，不用 skip-cert-verify。</p>
+    <p class="hint">TUIC v5 证书为自签+指纹 pin，不用 skip-cert-verify；另输出 tuic:// / Clash / sing-box 配置。</p>
   </form>
 
   <form id="form-anytls" autocomplete="off" hidden>
@@ -369,18 +369,18 @@
   <table>
     <tr><th>协议</th><th>客户端</th><th>装完输出</th></tr>
     <tr class="group"><td colspan="3">UDP 协议</td></tr>
-    <tr><td>MASQUE</td><td>Surge ✅ 真机实测；sing-box 1.15+ 按 volto 官方文档输出、尚未真机实测（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON（未真机实测）</td></tr>
-    <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）；✅ 真机实测</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
-    <tr><td>Hysteria2</td><td>Surge（hysteria2 策略，支持端口跳跃每 30 秒换端口）；Surge 单端口 ✅ 真机实测；端口跳跃未真机实测；v2rayN / Clash / sing-box 输出未真机实测</td><td>Surge 配置行（含证书指纹，跳跃模式带 port-hopping）、hysteria2:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测）</td></tr>
-    <tr><td>TUIC v5</td><td>Surge（tuic-v5 策略，uuid+password，UDP relay 默认支持；已真机实测）；tuic:// 分享链接 / Clash-Mihomo / sing-box 输出未真机实测</td><td>Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON（Surge 行已真机实测，其余未真机实测）</td></tr>
+    <tr><td>MASQUE</td><td>Surge；sing-box 1.15+（http 出站 version 3，套壳如 Hiddify 需内核 ≥1.15）；v2rayN/Xray masque ❌（CONNECT-IP，不同协议）；Clash 未验证</td><td>Surge 配置行（含证书指纹）、sing-box outbound JSON</td></tr>
+    <tr><td>TrustTunnel</td><td>Surge（trust-tunnel 策略，默认 HTTP/2/TCP，可选 h3=true 走 HTTP/3；UDP 转发不支持）、TrustTunnel 官方 App / CLI（tt:// 深链）</td><td>Surge 配置行（含证书指纹）、tt:// 深链（填了公网 IP/域名时）</td></tr>
+    <tr><td>Hysteria2</td><td>Surge（hysteria2 策略，支持端口跳跃每 30 秒换端口）；v2rayN / Clash / sing-box</td><td>Surge 配置行（含证书指纹，跳跃模式带 port-hopping）、hysteria2:// 分享链接、Clash YAML、sing-box JSON</td></tr>
+    <tr><td>TUIC v5</td><td>Surge（tuic-v5 策略，uuid+password，UDP relay 默认支持）；tuic:// 分享链接 / Clash-Mihomo / sing-box</td><td>Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON</td></tr>
     <tr class="group"><td colspan="3">TCP 协议</td></tr>
     <tr><td>VLESS + XHTTP + Cloudflare Tunnel</td><td>Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等</td>
         <td>Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者为实验性，视内核版本对 xhttp/encryption 的支持）</td></tr>
-    <tr><td>AnyTLS</td><td>Surge（anytls 策略 v2，iOS 5.17.0+/Mac 6.4.3+，UDP 走 TCP 隧道；已真机实测）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+ 输出未真机实测；v2rayN/Xray 不支持</td><td>Surge 配置行（skip-cert-verify，原因见教程）、anytls:// 分享链接、Clash YAML、sing-box JSON（后三者未真机实测）</td></tr>
+    <tr><td>AnyTLS</td><td>Surge（anytls 策略 v2，iOS 5.17.0+/Mac 6.4.3+，UDP 走 TCP 隧道）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+；v2rayN/Xray 不支持</td><td>Surge 配置行（skip-cert-verify，原因见教程）、anytls:// 分享链接、Clash YAML、sing-box JSON</td></tr>
   </table>
   </div>
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
-    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，六个协议都支持（TrustTunnel / Hysteria2 / AnyTLS 官方包为静态链接，TUIC 为 musl 静态链接；TrustTunnel / Hysteria2 单端口 / TUIC 已在 arm64 Alpine 容器真机实测，Hysteria2 端口跳跃未真机实测）。
+    服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，六个协议都支持（TrustTunnel / Hysteria2 / AnyTLS 官方包为静态链接，TUIC 为 musl 静态链接）。
     详细步骤见
     <a href="https://github.com/XWF8188/tunnel-forge/blob/main/docs/guide.md">新手教程</a>。</p>
 </section>
@@ -403,17 +403,17 @@ var PROTOCOL_GROUPS = [
 ];
 var PROTOCOLS = [
   { id: "masque", group: "udp", transport: "UDP", name: "MASQUE",
-    desc: "volto · HTTP/3 · Surge 真机实测 / sing-box 输出未真机实测", script: "masque.sh" },
+    desc: "volto · HTTP/3 · Surge / sing-box", script: "masque.sh" },
   { id: "trusttunnel", group: "udp", transport: "TCP+UDP 双栈", dual: true, name: "TrustTunnel",
-    desc: "AdGuard · 同端口双栈 · Surge / 官方 App · 真机实测", script: "trusttunnel.sh" },
+    desc: "AdGuard · 同端口双栈 · Surge / 官方 App", script: "trusttunnel.sh" },
   { id: "hysteria2", group: "udp", transport: "UDP", name: "Hysteria2",
-    desc: "QUIC · 单端口真机实测 · 可选端口跳跃 30 秒（未实测）", script: "hysteria2.sh" },
+    desc: "QUIC · 单端口 · 可选端口跳跃 30 秒", script: "hysteria2.sh" },
   { id: "tuic", group: "udp", transport: "UDP", name: "TUIC v5",
-    desc: "QUIC · 只需一个 UDP 映射 · Surge tuic-v5 已真机实测", script: "tuic.sh" },
+    desc: "QUIC · 只需一个 UDP 映射 · Surge tuic-v5", script: "tuic.sh" },
   { id: "vless", group: "tcp", transport: "TCP", name: "VLESS + XHTTP + Cloudflare Tunnel",
     desc: "经 Cloudflare Tunnel · 全平台客户端", script: "vless-xhttp.sh" },
   { id: "anytls", group: "tcp", transport: "TCP", name: "AnyTLS",
-    desc: "TLS 形态 · 只需一个 TCP 映射 · Surge 已真机实测", script: "anytls.sh" }
+    desc: "TLS 形态 · 只需一个 TCP 映射 · Surge", script: "anytls.sh" }
 ];
 function shellQuote(v) {
   return "'" + String(v).replace(/'/g, "'\\''") + "'";

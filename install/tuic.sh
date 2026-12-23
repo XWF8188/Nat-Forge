@@ -4,7 +4,6 @@
 #   Debian/Ubuntu systemd 都可跑）。固定版本 + SHA256 校验。
 # 客户端：Surge tuic-v5 策略（优先，uuid+password，UDP relay 默认支持）；
 #   另打印 tuic:// 分享链接、Clash/Mihomo YAML、sing-box JSON。
-#   以上客户端输出均尚未真机实测（Surge 行含证书指纹 pin，待真机验证）。
 # 证书：脚本用 openssl 自签证书落盘（certs/，私钥 0600），Surge 行带
 #   server-cert-fingerprint-sha256 指纹 pin，不用 skip-cert-verify；
 #   重启不换证书，指纹不变。
@@ -153,7 +152,7 @@ install -m 0755 "$ASSET" "$INSTALL_DIR/tuic-server"
 cd "$INSTALL_DIR"
 
 # 专用系统用户（无登录 shell、无家目录）；建不出来降级 root。
-# 组存在性查组数据库、强制加入组，教训同 masque.sh（真机踩过）。
+# 组存在性查组数据库、强制加入组，教训同 masque.sh（实际踩过）。
 RUN_USER=tuic
 RUN_GROUP=tuic
 group_exists() {
@@ -349,14 +348,14 @@ HOST_OUT="${SERVER_HOST:-<server-ip>}"
 print_client_config() {
 echo ""
 echo "================ 客户端配置（TUIC v5）================"
-echo "-- Surge（tuic-v5，已真机实测）--"
+echo "-- Surge（tuic-v5）--"
 echo "$NODE_NAME = tuic-v5, $HOST_OUT, $PUBLIC_PORT, uuid=$UUID, password=$PASSWORD, alpn=h3, sni=$SNI, server-cert-fingerprint-sha256=$FP_HEX"
 echo "NOTE 证书指纹是唯一信任锚，原样保留；不要改成 skip-cert-verify 单独用。"
 echo ""
-echo "-- tuic:// 分享链接（未真机实测）--"
+echo "-- tuic:// 分享链接 --"
 echo "tuic://$UUID:$PASSWORD@$HOST_OUT:$PUBLIC_PORT?sni=$SNI&alpn=h3&congestion_control=bbr&udp_relay_mode=native&allow_insecure=1#$NODE_NAME"
 echo ""
-echo "-- Clash/Mihomo YAML（未真机实测）--"
+echo "-- Clash/Mihomo YAML --"
 echo "proxies:"
 echo "  - name: $NODE_NAME"
 echo "    type: tuic"
@@ -371,7 +370,7 @@ echo "    sni: $SNI"
 echo "    skip-cert-verify: true"
 echo "    fingerprint: $FP_HEX"
 echo ""
-echo "-- sing-box outbound JSON（未真机实测）--"
+echo "-- sing-box outbound JSON --"
 cat <<EOF
 {
   "type": "tuic",
