@@ -15,7 +15,7 @@
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
 不用在电脑装任何依赖，不用把 SSH 密码交给任何人。
 
-**生成器：https://xwf8188.github.io/tunnel-forge/**
+**生成器：https://tunnel.weibreeze.com/**
 新手先看 [docs/guide.md](docs/guide.md) 详细教程。
 
 ## 快速开始

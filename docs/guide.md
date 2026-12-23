@@ -58,7 +58,7 @@
 
 ## 第二步：打开生成器填参数
 
-打开 https://xwf8188.github.io/tunnel-forge/ ，选协议标签。
+打开 https://tunnel.weibreeze.com/ ，选协议标签。
 
 VLESS 逐项：
 
