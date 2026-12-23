@@ -52,15 +52,16 @@
   .group-hint{color:var(--muted);font-size:.85rem;line-height:1.4;margin:0}
   .tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr));
     gap:.55rem;margin-top:.55rem}
-  .tab{min-width:0;min-height:5.1rem;padding:.65rem .75rem;border:2px solid var(--border);
+  .tab{position:relative;min-width:0;min-height:5.1rem;padding:.65rem .75rem;border:2px solid var(--border);
     border-radius:.7rem;background:var(--surface);cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
   .tab:hover{border-color:var(--accent)}
   .tab:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-  .tab-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.45rem}
-  .tab strong{font-size:1rem;line-height:1.3;color:var(--accent-dark);overflow-wrap:anywhere}
-  .badge{flex:none;font-size:.72rem;font-weight:600;line-height:1.35;color:var(--accent);
+  .tab-head{display:block}
+  .tab strong{display:block;padding-right:3.4rem;font-size:1rem;line-height:1.3;color:var(--accent-dark);overflow-wrap:anywhere}
+  .badge{position:absolute;top:.6rem;right:.65rem;font-size:.72rem;font-weight:600;line-height:1.35;color:var(--accent);
     border:1px solid var(--accent);border-radius:999px;padding:.02rem .5rem;white-space:nowrap}
   .badge.dual{background:var(--accent);color:#fff}
+  .tab:has(.badge.dual) strong{padding-right:7.2rem}
   .tab .desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
     color:var(--muted);font-size:.82rem;line-height:1.4;margin-top:.18rem}
   .tab[aria-selected="true"]{border-color:var(--accent);background:var(--header)}
@@ -128,8 +129,9 @@
     .group-hint{font-size:.76rem}
     .tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;margin-top:.45rem}
     .tab{min-height:4.7rem;padding:.55rem .6rem;border-radius:.62rem}
-    .tab strong{font-size:.92rem}
-    .badge{font-size:.65rem;padding:.01rem .38rem}
+    .tab strong{font-size:.92rem;padding-right:3rem}
+    .badge{top:.5rem;right:.55rem;font-size:.65rem;padding:.01rem .38rem}
+    .tab:has(.badge.dual) strong{padding-right:6.2rem}
     .tab .desc{font-size:.76rem;-webkit-line-clamp:3}
     form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:.6rem}
     form .row{display:contents}
@@ -143,7 +145,6 @@
     table{font-size:.88rem}
   }
   @media (max-width:380px){
-    .tab-head{flex-direction:column;gap:.22rem}
     .tab{min-height:5rem}
     .tab .desc{-webkit-line-clamp:2}
     label{font-size:.85rem}
