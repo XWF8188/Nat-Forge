@@ -94,14 +94,14 @@
   .tab[aria-selected="true"]{border-color:var(--accent);background:var(--header);
     box-shadow:0 0 0 1px var(--accent) inset}
   form{margin-top:1rem}
-  .field{margin:0 0 .8rem;min-width:0}
-  label{display:block;font-weight:600;font-size:.88rem;color:var(--ink);margin:0 0 .3rem}
-  input,select{width:100%;padding:.6rem .7rem;border:1px solid var(--border);border-radius:10px;
+  .field{margin:0 0 .55rem;min-width:0}
+  label{display:block;font-weight:600;font-size:.86rem;color:var(--ink);margin:0 0 .25rem}
+  input,select{width:100%;padding:.52rem .65rem;border:1px solid var(--border);border-radius:10px;
     font:inherit;font-size:.92rem;background:var(--surface);color:var(--ink)}
   input:focus,select:focus{outline:none;border-color:var(--accent);
     box-shadow:0 0 0 3px rgba(118,87,239,.16)}
-  .hint{color:var(--muted);font-size:.8rem;line-height:1.55;margin:.3rem 0 0}
-  .row{display:grid;grid-template-columns:1fr 1fr;gap:.85rem}
+  .hint{color:var(--muted);font-size:.77rem;line-height:1.45;margin:.25rem 0 0}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;align-items:start}
   pre{background:var(--code-bg);color:var(--code-ink);border-radius:13px;margin:.55rem 0;
     padding:.9rem 1rem;overflow:auto;max-height:15rem;font-size:.83rem;line-height:1.55;
     white-space:pre-wrap;word-break:break-all}
@@ -178,7 +178,7 @@
     form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:.6rem}
     form .row{display:contents}
     form > .field,form > .hint{grid-column:1/-1}
-    .field{margin-bottom:.65rem}
+    .field{margin-bottom:.5rem}
     label{font-size:.86rem}
     input{font-size:16px;padding:.55rem .6rem}
     .hint{font-size:.74rem}
@@ -257,24 +257,24 @@
           <option value="fixed" selected>固定隧道（自有域名，长期用）</option>
           <option value="quick">临时隧道（免账号，域名重启会变）</option>
         </select>
-        <p class="hint">固定隧道需 Cloudflare 账号+域名，token 运行时隐藏输入；临时隧道免账号免 token，装完给随机 trycloudflare.com 域名，服务重启后域名会变，适合临时用。</p></div>
-    </div>
-    <div class="row" id="vw-domain-row">
-      <div class="field"><label for="vw-domain">隧道域名</label>
-        <input id="vw-domain" placeholder="node.example.com">
-        <p class="hint">先在 Cloudflare Zero Trust 建 Tunnel 并绑定这个主机名，ingress 指向 <code>http://127.0.0.1:内部端口</code>。</p></div>
+        <p class="hint">固定需 CF 账号+域名；临时免账号，域名重启会变。</p></div>
     </div>
     <div class="row">
+      <div class="field" id="vw-domain-row"><label for="vw-domain">隧道域名</label>
+        <input id="vw-domain" placeholder="node.example.com">
+        <p class="hint">CF Zero Trust 建 Tunnel 绑定此主机名，ingress 指向内部端口。</p></div>
       <div class="field"><label for="vw-port">Xray 内部端口</label>
         <input id="vw-port" type="number" value="10001" min="1" max="65535">
-        <p class="hint">只监听 127.0.0.1，选没被占用的；固定模式须与 Cloudflare ingress 端口一致。NAT 机器不用做端口映射。</p></div>
+        <p class="hint">只监听 127.0.0.1；固定模式须与 ingress 端口一致。</p></div>
+    </div>
+    <div class="row">
       <div class="field"><label for="vw-path">WS 路径（留空自动生成）</label>
         <input id="vw-path" placeholder="留空自动生成随机路径">
-        <p class="hint">生成后会显示在命令里，客户端配置自动带上。</p></div>
+        <p class="hint">生成后显示在命令里，客户端配置自动带上。</p></div>
+      <div class="field"><label for="vw-uuid">UUID（留空自动生成）</label>
+        <input id="vw-uuid" placeholder="留空自动生成">
+        <p class="hint">已启用 enc；token 不在这里填，运行时隐藏输入。</p></div>
     </div>
-    <div class="field"><label for="vw-uuid">UUID（留空自动生成）</label>
-      <input id="vw-uuid" placeholder="留空自动生成">
-      <p class="hint">启用 VLESS Encryption（enc）；Tunnel token 不在这里填，固定模式运行时隐藏输入。</p></div>
   </form>
 
   <form id="form-masque" autocomplete="off" hidden>
