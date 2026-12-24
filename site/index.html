@@ -12,16 +12,16 @@
   :root{--bg:#f7f8fc;--surface:#fff;--header:#f4f1ff;--ink:#171b2b;--muted:#74798a;
     --accent:#7657ef;--accent-dark:#634de3;--border:#e8eaf0;--code-bg:#1c2030;--code-ink:#e8eaf2;
     --btn-bg:#171b2b;--badge-bg:#e9f8f1;--badge-ink:#457b67;--hover-line:#d6d0f7;
-    --shadow:0 12px 24px rgba(39,48,82,.05);color-scheme:light}
+    --shadow:0 12px 24px rgba(39,48,82,.05);--group-bg:#f2f4fa;color-scheme:light}
   :root[data-theme="dark"]{--bg:#0f1220;--surface:#171b2b;--header:#1d1a33;--ink:#e8eaf2;
     --muted:#9aa0b5;--accent:#a99bff;--accent-dark:#c2b8ff;--border:#252a3d;
     --code-bg:#0b0e18;--code-ink:#d8d2ff;--btn-bg:#7657ef;--badge-bg:#123b2e;--badge-ink:#8fe0be;
-    --hover-line:#4a3f7a;--shadow:0 12px 24px rgba(0,0,0,.35);color-scheme:dark}
+    --hover-line:#4a3f7a;--shadow:0 12px 24px rgba(0,0,0,.35);--group-bg:#131726;color-scheme:dark}
   @media (prefers-color-scheme:dark){
     :root[data-theme="auto"]{--bg:#0f1220;--surface:#171b2b;--header:#1d1a33;--ink:#e8eaf2;
       --muted:#9aa0b5;--accent:#a99bff;--accent-dark:#c2b8ff;--border:#252a3d;
       --code-bg:#0b0e18;--code-ink:#d8d2ff;--btn-bg:#7657ef;--badge-bg:#123b2e;--badge-ink:#8fe0be;
-      --hover-line:#4a3f7a;--shadow:0 12px 24px rgba(0,0,0,.35);color-scheme:dark}
+      --hover-line:#4a3f7a;--shadow:0 12px 24px rgba(0,0,0,.35);--group-bg:#131726;color-scheme:dark}
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
@@ -70,9 +70,9 @@
   .generator-side{display:grid;gap:1rem;min-width:0}
   .side-card h2,.side-card h3{margin:0 0 .55rem}
   .side-card h3{font-size:1.05rem;letter-spacing:-.02em}
-  .proto-groups{display:grid;gap:.9rem}
-  .proto-group{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.75rem;align-items:center}
-  .proto-group + .proto-group{border-top:1px solid var(--border);padding-top:.85rem}
+  .proto-groups{display:grid;gap:.8rem}
+  .proto-group{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:.75rem;align-items:center;
+    background:var(--group-bg);border:1px solid var(--border);border-radius:16px;padding:.9rem}
   .proto-group h3{margin:0;font-size:1rem;white-space:nowrap;letter-spacing:-.02em}
   .group-hint{color:var(--muted);font-size:.82rem;line-height:1.4;margin:0}
   .tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr));
@@ -164,9 +164,8 @@
     h2{font-size:1.4rem}
     .generator-layout{gap:.75rem}
     .generator-main,.side-card{padding:.85rem;border-radius:14px}
-    .proto-groups{gap:.75rem}
-    .proto-group{column-gap:.5rem}
-    .proto-group + .proto-group{padding-top:.7rem}
+    .proto-groups{gap:.65rem}
+    .proto-group{column-gap:.5rem;padding:.7rem;border-radius:14px}
     .proto-group h3{font-size:.95rem}
     .group-hint{font-size:.74rem}
     .tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin-top:.5rem}
@@ -245,7 +244,7 @@
     </div>
     <div class="field"><label for="v-uuid">UUID（留空自动生成）</label>
       <input id="v-uuid" placeholder="留空自动生成">
-      <p class="hint">Tunnel token 不在这里填：命令运行后在终端隐藏输入，不进命令与历史。</p></div>
+      <p class="hint">启用 VLESS Encryption（enc）；Tunnel token 不在这里填，命令运行后在终端隐藏输入，不进命令与历史。</p></div>
   </form>
 
   <form id="form-vless-ws" autocomplete="off" hidden>
