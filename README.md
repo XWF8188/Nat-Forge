@@ -4,10 +4,10 @@
 > Pick a protocol on the generator page, fill a few parameters, paste the
 > generated command into your VPS terminal, and it installs MASQUE
 > (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel
-> (all major clients), TrustTunnel (AdGuard, Surge / official app), or
-> Hysteria2 (QUIC/UDP, optional 30-second port hopping),
-> TUIC v5 (QUIC/UDP, Surge tuic-v5, not yet field-tested), or
-> AnyTLS (TCP, Surge field-tested). Pinned versions with checksum verification, isolated
+> (all major clients), VLESS + WS + Cloudflare Tunnel (VLESS Encryption,
+> named tunnel or account-free quick tunnel), TrustTunnel (AdGuard,
+> Surge / official app), Hysteria2 (QUIC/UDP, optional 30-second port
+> hopping), TUIC v5 (QUIC/UDP, Surge tuic-v5), or AnyTLS (TCP, Surge). Pinned versions with checksum verification, isolated
 > directories/services, secrets never embedded in the command — the tunnel
 > token is prompted hidden at runtime, the MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS passwords are generated
 > server-side.
@@ -20,13 +20,20 @@
 
 ## 快速开始
 
-打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2、TUIC 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
+打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2、TUIC 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、VLESS + WS + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
 
 ```bash
 # VLESS + XHTTP + Cloudflare Tunnel（token 运行时隐藏输入）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
+
+# VLESS + WS + Cloudflare Tunnel（启用 enc；固定隧道 token 运行时隐藏输入）
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh) \
+  | env NODE_NAME='VLESS-WS' TUNNEL_MODE=fixed TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10001 sh
+# 临时隧道版（免账号免 token，随机 trycloudflare.com 域名，重启后会变）：
+#   | env NODE_NAME='VLESS-WS' TUNNEL_MODE=quick INTERNAL_PORT=10001 sh
 
 # MASQUE（volto，Surge / sing-box；密码服务器自动生成）
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
@@ -94,12 +101,14 @@
 (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
   || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
 # 可选：跳过菜单指定协议，把末尾 | sh 改成 | env PROTOCOL=masque sh
-# （PROTOCOL=masque / vless / trusttunnel / hysteria2 / tuic / anytls / all；旧版 Snell 清理用 PROTOCOL=snell）
+# （PROTOCOL=masque / vless / vless-ws / trusttunnel / hysteria2 / tuic / anytls / all；旧版 Snell 清理用 PROTOCOL=snell）
 ```
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
 日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，
 删 `/opt/vless-xhttp`（含 Xray、cloudflared、配置与 token）及日志；
+VLESS-WS 停并禁用 `vless-ws` 与 `cloudflared-vless-ws`，删 `/opt/vless-ws`
+（含 Xray、cloudflared、配置与 token）及日志、vlessws 用户/组；
 TrustTunnel 停并禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhttp`
 （含 endpoint、配置、证书）及日志、trusttunnel 用户/组
 （官方默认 `/opt/trusttunnel` 实例不动）；Hysteria2 停并禁用
@@ -137,6 +146,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | 协议 | 服务端 | 客户端 | 装完输出 |
 |---|---|---|---|
 | VLESS + XHTTP + Cloudflare Tunnel | Xray v26.11.9 + cloudflared 2026.12.2，经 Cloudflare Tunnel 对外（域名:443） | Surge、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等全平台 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者实验性，视内核对 xhttp/encryption 的支持） |
+| VLESS + WS + Cloudflare Tunnel | Xray v26.11.9 + cloudflared 2026.12.2，WS 传输 + VLESS Encryption（mlkem768x25519plus），固定隧道（自有域名）或临时隧道（quick tunnel，免账号、域名重启会变） | Surge（`ws=true` + `encryption`）、Shadowrocket、v2rayNG、Streisand、Clash/Mihomo、sing-box 等 | Surge 行、vless:// 分享链接、Clash YAML、sing-box JSON（后三者视内核对 encryption 的支持） |
 | AnyTLS | anytls-go anytls-server v0.0.13（官方参考实现，静态链接 Go），TCP，UDP 走 TCP 隧道 | Surge `anytls` 策略 v2（iOS 5.17.0+/Mac 6.4.3+）；sing-box 1.12+ / Clash-Mihomo / Shadowrocket 2.2.65+；v2rayN/Xray 不支持 | Surge 配置行（`skip-cert-verify=true`，见下）、anytls:// 分享链接、Clash YAML、sing-box JSON |
 
 MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
@@ -148,13 +158,13 @@ MASQUE 客户端兼容（volto 是 HTTP/3 CONNECT + CONNECT-UDP）：
 | v2rayN / Xray `masque` | ❌ | 那是 CONNECT-IP（给 WARP 用），与本服务不同协议，填了也连不上 |
 | Clash/Mihomo | 未验证 | 不承诺能连 |
 
-服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，六个协议都支持。Hysteria2 / AnyTLS 官方二进制为静态链接 Go 程序，TUIC 为 musl 静态链接。
+服务器支持 Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，七个协议都支持。Hysteria2 / AnyTLS 官方二进制为静态链接 Go 程序，TUIC 为 musl 静态链接。
 TrustTunnel 官方预编译包为静态链接（static-pie）；
 独立目录 `/opt/trusttunnel-xhttp`、服务名 `trusttunnel-xhttp`，不碰官方默认实例。
 MASQUE 在 systemd 走 volto 官方安装器，Alpine/OpenRC 走手动适配分支
 （官方静态二进制 + 自签证书 + OpenRC 服务）。
 
-六个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
+七个脚本共同规则：独立目录/服务名、不动服务器已有服务、指定端口被占
 或已有实例就停下报错、绝不擅自换端口、下载固定版本并校验 SHA256
 （volto 安装器自带 release 签名校验）。
 
@@ -170,6 +180,18 @@ VLESS（`install/vless-xhttp.sh`，环境变量）：
 | `CLIENT_UUID` | 否 | 留空自动生成 |
 | `NODE_NAME` | 否 | 节点名 |
 | `TUNNEL_TOKEN` | 否 | **不要写进命令**；不提供时运行时隐藏输入 |
+
+VLESS-WS（`install/vless-ws.sh`，环境变量）：
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `TUNNEL_MODE` | 否（fixed） | `fixed` 固定隧道（自有域名，长期用）/ `quick` 临时隧道（免账号，随机 trycloudflare.com 域名，重启后会变） |
+| `TUNNEL_DOMAIN` | fixed 时是 | Cloudflare Tunnel 绑定的主机名，ingress 指向 `http://127.0.0.1:INTERNAL_PORT`；quick 时不用填 |
+| `INTERNAL_PORT` | 否（10001） | Xray 内部监听端口，只绑 127.0.0.1 |
+| `WS_PATH` | 否 | 留空自动生成随机路径 |
+| `CLIENT_UUID` | 否 | 留空自动生成 |
+| `NODE_NAME` | 否（VLESS-WS） | 节点名 |
+| `TUNNEL_TOKEN` | 否 | **不要写进命令**；fixed 时不提供则运行时隐藏输入，quick 不需要 |
 
 MASQUE（`install/masque.sh`）：
 
@@ -237,6 +259,7 @@ AnyTLS（`install/anytls.sh`）：
 - **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 密码和证书指纹，
   别发公开群；证书指纹是信任锚，不要用 `skip-cert-verify` 代替。
 - **撤销**：用卸载脚本删掉服务与目录（VLESS：`/opt/vless-xhttp`；
+  VLESS-WS：`/opt/vless-ws`；
   MASQUE：`/etc/volto` 与 volto 服务；TrustTunnel：`/opt/trusttunnel-xhttp`
   与 trusttunnel-xhttp 服务；Hysteria2：`/opt/hysteria2-forge` 与 hysteria2-forge 服务；
   TUIC：`/opt/tuic-forge` 与 tuic-forge 服务；
@@ -250,6 +273,9 @@ AnyTLS（`install/anytls.sh`）：
   systemd 分支走官方安装器，自带签名校验。
 - VLESS 的分享链接 / Clash / sing-box 输出为实验性：xhttp transport 与
   VLESS encryption（mlkem768x25519plus）的支持程度因客户端版本而异。
+- VLESS-WS 临时隧道（quick）域名为随机 `*.trycloudflare.com`，cloudflared
+  服务重启后会变，客户端配置里的域名要跟着换（运行 info.sh 会按日志抓
+  最新域名刷新存档）；稳定性不如固定隧道，长期用请绑自有域名走 fixed。
 - Hysteria2 端口跳跃需要整段 UDP 端口直达服务器
   （独立 IP 放行整段；NAT 小鸡通常只有单个映射，只能单端口），且服务端
   端口段监听需要 nftables/iptables 与相应权限，LXC 容器可能被拒；

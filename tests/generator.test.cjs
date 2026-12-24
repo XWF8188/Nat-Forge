@@ -45,7 +45,7 @@ assert.strictEqual(
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
 );
 // 指定协议非交互：四档 + 旧版 Snell 清理都走 uninstall.sh + PROTOCOL
-for (const p of ["masque", "vless", "trusttunnel", "hysteria2", "tuic", "anytls", "snell", "all"]) {
+for (const p of ["masque", "vless", "vless-ws", "trusttunnel", "hysteria2", "tuic", "anytls", "snell", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
@@ -60,7 +60,7 @@ assert.strictEqual(
   "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
     " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh"
 );
-for (const c of ["tf-a1b2c3", "all", "masque", "tuic", "anytls"]) {
+for (const c of ["tf-a1b2c3", "all", "masque", "vless-ws", "tuic", "anytls"]) {
   assert.strictEqual(
     buildInfoCommand(c),
     "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
@@ -68,6 +68,34 @@ for (const c of ["tf-a1b2c3", "all", "masque", "tuic", "anytls"]) {
       " | env CODE='" + c + "' sh"
   );
 }
+
+// VLESS-WS 命令拼接：固定隧道（token 不进命令）与临时隧道（免域名/token）
+cmd = buildCommand("vless-ws.sh", {
+  NODE_NAME: "VLESS-WS",
+  TUNNEL_MODE: "fixed",
+  TUNNEL_DOMAIN: "node.example.com",
+  INTERNAL_PORT: "10001",
+  WS_PATH: "/ws-abc123",
+  CLIENT_UUID: "11111111-2222-4333-8444-555555555555",
+});
+assert.strictEqual(
+  cmd,
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh)" +
+    " | env NODE_NAME='VLESS-WS' TUNNEL_MODE='fixed' TUNNEL_DOMAIN='node.example.com'" +
+    " INTERNAL_PORT='10001' WS_PATH='/ws-abc123'" +
+    " CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
+);
+assert(!cmd.includes("TUNNEL_TOKEN"), "VLESS-WS token 不应进命令");
+cmd = buildCommand("vless-ws.sh", {
+  NODE_NAME: "VLESS-WS",
+  TUNNEL_MODE: "quick",
+  INTERNAL_PORT: "10001",
+  WS_PATH: "/ws-abc123",
+  CLIENT_UUID: "11111111-2222-4333-8444-555555555555",
+});
+assert(cmd.includes("install/vless-ws.sh") && cmd.includes("TUNNEL_MODE='quick'"), "vless-ws quick 拼接不对: " + cmd);
+assert(!cmd.includes("TUNNEL_DOMAIN") && !cmd.includes("TUNNEL_TOKEN"), "quick 模式不应带域名/token: " + cmd);
 
 // TrustTunnel 命令拼接（与生成器表单字段一致）
 cmd = buildCommand("trusttunnel.sh", {
@@ -139,6 +167,12 @@ for (const pr of PROTOCOLS) {
 const byId = Object.fromEntries(PROTOCOLS.map((pr) => [pr.id, pr]));
 assert.strictEqual(byId.masque.group, "udp");
 assert.strictEqual(byId.vless.group, "tcp");
+assert.strictEqual(byId["vless-ws"].group, "tcp");
+assert.strictEqual(byId["vless-ws"].transport, "TCP");
+assert.strictEqual(byId["vless-ws"].script, "vless-ws.sh");
+assert.strictEqual(PROTOCOLS.length, 7);
+assert(html.includes('id="form-vless-ws"'), "缺少 VLESS-WS 表单");
+assert(html.includes("VLESS + WS + Cloudflare Tunnel"), "兼容表缺少 VLESS-WS 行");
 // TrustTunnel 双栈只放一处（UDP 组）并标注双栈
 assert.strictEqual(byId.trusttunnel.group, "udp");
 assert(byId.trusttunnel.transport.includes("双栈") && byId.trusttunnel.dual);
@@ -191,6 +225,17 @@ assert(tuicSh.includes("v2.4.0"), "tuic.sh 未固定版本");
 assert(tuicSh.includes("tuic-v5"), "tuic.sh Surge 行缺 tuic-v5");
 assert(tuicSh.includes("server-cert-fingerprint-sha256"), "tuic.sh Surge 行缺证书指纹 pin");
 assert(tuicSh.includes("tf_save_node tuic"), "tuic.sh 未接入统一短码存档");
+// VLESS-WS 接入卸载与 info（自适应检测 / PROTOCOL / CODE / 补档 / quick 域名刷新）
+assert(uninstallSh.includes("/opt/vless-ws"), "uninstall 未检测 VLESS-WS");
+assert(uninstallSh.includes("cloudflared-vless-ws"), "uninstall 未含 cloudflared-vless-ws 服务");
+assert(infoSh.includes("backfill_vless_ws"), "info 未含 VLESS-WS 补档");
+assert(infoSh.includes("vless-ws"), "info 未含 vless-ws 入口");
+assert(infoSh.includes("trycloudflare"), "info 未含 quick 域名日志刷新");
+const vlessWsSh = fs.readFileSync(path.join(__dirname, "..", "install", "vless-ws.sh"), "utf8");
+assert(vlessWsSh.includes("v26.11.9") && vlessWsSh.includes("2026.12.2"), "vless-ws.sh 未固定版本");
+assert(vlessWsSh.includes("ws=true") && vlessWsSh.includes("encryption="), "vless-ws.sh Surge 行缺 ws/encryption");
+assert(vlessWsSh.includes("trycloudflare.com"), "vless-ws.sh 缺临时隧道域名抓取");
+assert(vlessWsSh.includes("tf_save_node vless-ws"), "vless-ws.sh 未接入统一短码存档");
 const anytlsSh = fs.readFileSync(path.join(__dirname, "..", "install", "anytls.sh"), "utf8");
 assert(anytlsSh.includes("v0.0.13"), "anytls.sh 未固定版本");
 assert(anytlsSh.includes("skip-cert-verify=true"), "anytls.sh Surge 行缺 skip-cert-verify");

@@ -7,7 +7,7 @@
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh
 # 不带参数：菜单选择（全部 / 单个协议，q 退出）。
 # 带统一短码：| env CODE=tf-a1b2c3 sh   # 打印本机全部协议节点信息（参数形式也可）
-# 只看单个协议：| env CODE=masque sh     # masque / vless / trusttunnel / hysteria2 / tuic / anytls；CODE=all 同全部
+# 只看单个协议：| env CODE=masque sh     # masque / vless / vless-ws / trusttunnel / hysteria2 / tuic / anytls；CODE=all 同全部
 # 节点信息含密码/密钥，只存在本机 /etc/tunnel-forge/（0600），别外发。
 # 老节点（旧版脚本装的）无存档时会自动从现有配置读回参数补档并生成统一短码；
 # 公网 IP 自动探测填入（NAT 机器出站 IP 即公网入口 IP），探测失败才用
@@ -27,6 +27,7 @@ label() {
   case "$1" in
     masque) echo "MASQUE（volto）" ;;
     vless) echo "VLESS + XHTTP + Cloudflare Tunnel" ;;
+    vless-ws) echo "VLESS + WS + Cloudflare Tunnel" ;;
     trusttunnel) echo "TrustTunnel" ;;
     hysteria2) echo "Hysteria2" ;;
     tuic) echo "TUIC v5" ;;
@@ -62,6 +63,8 @@ fi
 # <server-ip> 占位；端口为内部端口，商家映射端口不同时需手动替换。
 VOLTO_DIR="${TF_VOLTO_DIR:-/etc/volto}"
 VLESS_DIR="${TF_VLESS_DIR:-/opt/vless-xhttp}"
+VW_DIR="${TF_VLESS_WS_DIR:-/opt/vless-ws}"
+VW_CF_LOG="${TF_VLESS_WS_CF_LOG:-/var/log/cloudflared-vless-ws.log}"
 TT_DIR="${TF_TT_DIR:-/opt/trusttunnel-xhttp}"
 HY2_DIR="${TF_HY2_DIR:-/opt/hysteria2-forge}"
 TUIC_DIR="${TF_TUIC_DIR:-/opt/tuic-forge}"
@@ -108,7 +111,7 @@ detect_public_ip() {
 # 已有存档若含 <server-ip> 占位，探测到公网 IP 后原地更新填入
 update_placeholder_archives() {
   NEED=0
-  for p in masque vless trusttunnel hysteria2 tuic anytls; do
+  for p in masque vless vless-ws trusttunnel hysteria2 tuic anytls; do
     if [ -f "$NODES_DIR/$p.txt" ] && grep -q '<server-ip>' "$NODES_DIR/$p.txt" 2>/dev/null; then
       NEED=1
     fi
@@ -118,7 +121,7 @@ update_placeholder_archives() {
     echo "未能自动探测公网 IP，已有存档保留 <server-ip> 占位，请按商家面板手动替换。"
     return 0
   fi
-  for p in masque vless trusttunnel hysteria2 tuic anytls; do
+  for p in masque vless vless-ws trusttunnel hysteria2 tuic anytls; do
     F="$NODES_DIR/$p.txt"
     [ -f "$F" ] && grep -q '<server-ip>' "$F" 2>/dev/null || continue
     TMPF="$NODES_DIR/.$p.ip.tmp"
@@ -278,6 +281,81 @@ backfill_vless() {
     echo "NOTE 若与 Cloudflare 后台隧道域名不一致，以后台为准手动替换；标 $UNREC 的字段未能读回。"
   } > "$TMP"
   save_backfill vless "$TMP"; RC=$?
+  rm -f "$TMP"
+  return $RC
+}
+
+backfill_vless_ws() {
+  CFG="$VW_DIR/config.json"
+  [ -f "$CFG" ] || return 1
+  UUID=$(json_str "$CFG" id)
+  WPATH=$(json_str "$CFG" path)
+  HOST=$(json_str "$CFG" host)
+  IPORT=$(sed -n 's/.*"port"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$CFG" | head -n 1)
+  ENCRYPTION=""
+  if [ -f "$VW_DIR/vlessenc.txt" ]; then
+    ENCRYPTION=$(grep '"encryption"' "$VW_DIR/vlessenc.txt" 2>/dev/null | sed -n '2p' | sed 's/.*: *"//;s/".*//')
+  fi
+  MODE=""; DOMAIN=""; NNAME="VLESS-WS"
+  if [ -f "$VW_DIR/node.env" ]; then
+    MODE=$(sed -n 's/^TUNNEL_MODE=//p' "$VW_DIR/node.env" | head -n 1 | tr -d ' \t\r')
+    DOMAIN=$(sed -n 's/^TUNNEL_DOMAIN=//p' "$VW_DIR/node.env" | head -n 1 | tr -d ' \t\r')
+    ENV_NAME=$(sed -n 's/^NODE_NAME=//p' "$VW_DIR/node.env" | head -n 1)
+    [ -n "$ENV_NAME" ] && NNAME="$ENV_NAME"
+    ENV_PORT=$(sed -n 's/^INTERNAL_PORT=//p' "$VW_DIR/node.env" | head -n 1 | tr -d ' \t\r')
+    [ -n "$IPORT" ] || IPORT="$ENV_PORT"
+  fi
+  # 域名判定：quick 以 cloudflared 日志里最新 trycloudflare 域名为准；
+  # fixed 取 node.env / 配置 host，token 本身无法反推域名。
+  DOMAIN_NOTE=""
+  if [ "$MODE" = quick ]; then
+    LOG_DOMAIN=""
+    if [ -f "$VW_CF_LOG" ]; then
+      LOG_DOMAIN=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$VW_CF_LOG" 2>/dev/null | tail -n 1 | sed 's|https://||')
+    fi
+    if [ -n "$LOG_DOMAIN" ]; then
+      DOMAIN="$LOG_DOMAIN"
+      DOMAIN_NOTE="临时隧道域名取自 cloudflared 日志最新一条；服务重启后域名会变，变了再运行本命令刷新。"
+    elif [ -n "$DOMAIN" ]; then
+      DOMAIN_NOTE="日志里没抓到临时域名，下面域名为安装时记录，可能已过期；查 $VW_CF_LOG 里最新 trycloudflare.com 域名手动替换。"
+    else
+      DOMAIN="$UNREC"
+      DOMAIN_NOTE="临时隧道域名未能从日志读回（查 $VW_CF_LOG 里最新 trycloudflare.com 域名手动替换）；域名重启后会变。"
+    fi
+  else
+    [ -n "$DOMAIN" ] || DOMAIN="$HOST"
+    if [ -n "$DOMAIN" ]; then
+      DOMAIN_NOTE="固定隧道域名取自安装记录/配置 host；若与 Cloudflare 后台不一致，以后台为准手动替换。"
+    else
+      DOMAIN="$UNREC"
+      DOMAIN_NOTE="固定隧道域名未能读回（token 无法反推域名），请按 Cloudflare 后台 Public Hostname 手动替换。"
+    fi
+  fi
+  [ -n "$UUID" ] || UUID="$UNREC"
+  [ -n "$WPATH" ] || WPATH="$UNREC"
+  [ -n "$ENCRYPTION" ] || ENCRYPTION="$UNREC"
+  [ -n "$IPORT" ] || IPORT="$UNREC"
+  PATH_ENC=$(printf '%s' "$WPATH" | sed 's|/|%2F|g')
+  TMP=$(mktemp /tmp/tf-backfill.XXXXXX) || return 1
+  {
+    echo ""
+    echo "================ 客户端配置（VLESS + WS，老节点补档）================"
+    echo "节点名: $NNAME"
+    echo "UUID: $UUID"
+    echo "WS 路径: $WPATH"
+    echo "隧道模式: ${MODE:-$UNREC}"
+    echo "隧道域名: $DOMAIN"
+    echo "内部端口: $IPORT（fixed 模式 Cloudflare Public Hostname 应指向 http://127.0.0.1:$IPORT）"
+    echo ""
+    echo "-- Surge --"
+    echo "$NNAME = vless, $DOMAIN, 443, username=$UUID, encryption=$ENCRYPTION, ws=true, ws-path=$WPATH, sni=$DOMAIN, tls=true"
+    echo ""
+    echo "-- 分享链接 vless:// --"
+    echo "vless://$UUID@$DOMAIN:443?encryption=$ENCRYPTION&security=tls&sni=$DOMAIN&type=ws&host=$DOMAIN&path=$PATH_ENC#$NNAME"
+    echo "NOTE 本条为老节点自动补档：$DOMAIN_NOTE"
+    echo "NOTE 标 $UNREC 的字段未能从配置读回。"
+  } > "$TMP"
+  save_backfill vless-ws "$TMP"; RC=$?
   rm -f "$TMP"
   return $RC
 }
@@ -442,6 +520,16 @@ update_placeholder_archives
 # 已装但无存档的协议逐个补档（有存档的不动）
 [ -f "$NODES_DIR/masque.txt" ] || backfill_masque || true
 [ -f "$NODES_DIR/vless.txt" ] || backfill_vless || true
+# vless-ws：无存档补档；quick 模式存档域名与日志最新域名不一致时刷新补档
+if [ ! -f "$NODES_DIR/vless-ws.txt" ]; then
+  backfill_vless_ws || true
+elif [ -f "$VW_DIR/node.env" ] && grep -q '^TUNNEL_MODE=quick' "$VW_DIR/node.env" 2>/dev/null && [ -f "$VW_CF_LOG" ]; then
+  VW_LOG_DOMAIN=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$VW_CF_LOG" 2>/dev/null | tail -n 1 | sed 's|https://||')
+  if [ -n "$VW_LOG_DOMAIN" ] && ! grep -q "$VW_LOG_DOMAIN" "$NODES_DIR/vless-ws.txt" 2>/dev/null; then
+    echo "检测到临时隧道域名已变为 $VW_LOG_DOMAIN，刷新 VLESS + WS 节点存档。"
+    backfill_vless_ws || true
+  fi
+fi
 [ -f "$NODES_DIR/trusttunnel.txt" ] || backfill_trusttunnel || true
 [ -f "$NODES_DIR/hysteria2.txt" ] || backfill_hysteria2 || true
 [ -f "$NODES_DIR/tuic.txt" ] || backfill_tuic || true
@@ -450,7 +538,7 @@ update_placeholder_archives
 
 
 PROTOS=""
-for p in masque vless trusttunnel hysteria2 tuic anytls; do
+for p in masque vless vless-ws trusttunnel hysteria2 tuic anytls; do
   [ -f "$NODES_DIR/$p.txt" ] && PROTOS="$PROTOS $p"
 done
 PROTOS=$(echo $PROTOS)
@@ -467,7 +555,7 @@ if [ -n "$CODE" ]; then
   case "$CODE" in
     all)
       print_all; exit 0 ;;
-    masque|vless|trusttunnel|hysteria2|tuic|anytls)
+    masque|vless|vless-ws|trusttunnel|hysteria2|tuic|anytls)
       if [ -f "$NODES_DIR/$CODE.txt" ]; then
         print_proto "$CODE"; exit 0
       fi
@@ -511,7 +599,7 @@ while :; do
   case "$CHOICE" in
     q) echo "已退出。"; exit 0 ;;
     all) print_all; exit 0 ;;
-    masque|vless|trusttunnel|hysteria2|tuic|anytls)
+    masque|vless|vless-ws|trusttunnel|hysteria2|tuic|anytls)
       if [ -f "$NODES_DIR/$CHOICE.txt" ]; then
         print_proto "$CHOICE"; exit 0
       fi

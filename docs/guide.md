@@ -6,10 +6,15 @@
 ## 这是什么，适合谁
 
 - 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
-- 六种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏，AnyTLS 在 TCP 栏）：
+- 七种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏，两个 VLESS 与 AnyTLS 在 TCP 栏）：
   - **VLESS + XHTTP + Cloudflare Tunnel**：经隧道对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
+  - **VLESS + WS + Cloudflare Tunnel**：WebSocket 传输 + VLESS Encryption
+    （enc，客户端与服务端之间再加一层加密），同样经隧道对外、不用端口映射。
+    隧道二选一：**固定隧道**绑自己的域名（需 Cloudflare 账号，长期稳定）；
+    **临时隧道**免账号免 token，装完给一个随机 `*.trycloudflare.com` 域名，
+    但服务重启后域名会变，适合临时用。
   - **MASQUE**：走 UDP 的 HTTP/3 协议，延迟表现好，客户端 Surge 或 sing-box 1.15+（v2rayN 的 MASQUE 是另一种协议，连不上）；
     需要 UDP 端口可用，NAT 小鸡要先在商家面板做 UDP 映射。
   - **TrustTunnel**：AdGuard 的协议，TCP+UDP 同一个端口（HTTP/2 走 TCP、
@@ -32,7 +37,7 @@
 
 ```
 打开生成器网页 ──► 选协议填参数 ──► 复制一行命令
-      ──► SSH 登录 VPS 粘贴回车 ──►（VLESS 隐藏输入 Tunnel token）
+      ──► SSH 登录 VPS 粘贴回车 ──►（VLESS 固定隧道隐藏输入 Tunnel token）
       ──► 终端打印客户端配置 ──► 导入客户端测速
 ```
 
@@ -42,10 +47,10 @@
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
 | SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
-| 客户端 | Surge（六个协议都支持）；sing-box 1.15+（MASQUE 用 http 出站）；Shadowrocket / v2rayNG / Clash（VLESS、AnyTLS 等）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
-| Cloudflare 账号+域名 | 仅 VLESS 需要，域名托管在 Cloudflare |
+| 客户端 | Surge（七个协议都支持）；sing-box 1.15+（MASQUE 用 http 出站）；Shadowrocket / v2rayNG / Clash（VLESS、AnyTLS 等）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
+| Cloudflare 账号+域名 | VLESS XHTTP 与 VLESS-WS 固定隧道需要，域名托管在 Cloudflare；VLESS-WS 临时隧道不需要 |
 
-## 第一步（仅 VLESS）：在 Cloudflare 建 Tunnel
+## 第一步（VLESS 固定隧道）：在 Cloudflare 建 Tunnel
 
 1. 登录 Cloudflare 后台，左侧 **Zero Trust** → **Networks** → **Tunnels**
    → **Create a tunnel**，类型选 Cloudflared，起个名字；
@@ -53,8 +58,12 @@
    等下命令运行时粘贴。**不要发到聊天或公开群**；
 3. 继续到 **Public Hostname**：Subdomain 填一个子域名（如 `node`），
    Domain 选你的域名，Service 类型选 `HTTP`，
-   URL 填 `localhost:10000`（端口与生成器里填的内部端口一致）；
+   URL 填 `localhost:10000`（端口与生成器里填的内部端口一致；VLESS-WS 默认 10001）；
 4. 保存。隧道状态暂时不是 Healthy 没关系，服务器上 cloudflared 跑起来后会自动变。
+
+VLESS-WS 选**临时隧道**的跳过这一步：不用 Cloudflare 账号、不用域名、
+不用 token，装完终端会打印随机临时域名。代价是域名在服务重启后会变，
+客户端配置要跟着换，适合临时用；长期用还是固定隧道。
 
 ## 第二步：打开生成器填参数
 
@@ -68,6 +77,16 @@ VLESS 逐项：
 | 隧道域名 | 第一步建的主机名，如 `node.example.com` |
 | Xray 内部端口 | 默认 10000；改了要同步改 Cloudflare 的 Service URL 端口 |
 | XHTTP 路径 / UUID | 留空，页面自动随机生成并显示 |
+
+VLESS-WS 逐项：
+
+| 栏位 | 填什么 |
+|---|---|
+| 节点名称 | 客户端里显示的名字，如 `VLESS-WS` |
+| 隧道模式 | **固定隧道**：绑自有域名，长期用（先做第一步）；**临时隧道**：免账号，装完给随机域名，重启会变 |
+| 隧道域名 | 仅固定模式填，第一步建的主机名，如 `node.example.com`；临时模式不用填 |
+| Xray 内部端口 | 默认 10001；固定模式改了要同步改 Cloudflare 的 Service URL 端口 |
+| WS 路径 / UUID | 留空，页面自动随机生成并显示 |
 
 MASQUE 逐项：
 
@@ -117,7 +136,7 @@ AnyTLS 逐项：
 NAT 小鸡提醒：先在商家面板确认映射协议对——MASQUE / Hysteria2 / TUIC 只走 **UDP**；
 AnyTLS 只走 **TCP**（一个映射）；
 TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
-外侧端口→内侧端口对上生成器里填的两个数。VLESS 走隧道不需要映射。
+外侧端口→内侧端口对上生成器里填的两个数。两个 VLESS 走隧道都不需要映射。
 
 ## 第三步：SSH 粘贴命令
 
@@ -125,8 +144,9 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
 2. SSH 登录 VPS（`ssh root@你的IP -p 端口`，或商家面板的网页终端）；
 3. 粘贴回车。脚本会下载固定版本的程序并校验、写配置、注册开机自启、启动自测，
    半分钟到几分钟，中途不要关终端；
-4. VLESS 会出现提示 `请粘贴 Cloudflare Tunnel token（输入不显示…）`：
+4. VLESS 固定隧道会出现提示 `请粘贴 Cloudflare Tunnel token（输入不显示…）`：
    粘贴第一步复制的 token 回车。输入不显示是正常的，不进命令历史。
+   VLESS-WS 临时隧道没有这一步，脚本会等临时域名生成（最多约一分钟）再打印配置。
 
 命令以 `(curl ... || wget ...)` 开头：极简 Alpine 没预装 curl 时会自动改用自带的 wget，不用手动装。
 不放心 `curl | sh`：生成器页面有「先看脚本源码」链接，审完再跑；
@@ -166,18 +186,20 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   v2rayN/Xray 不支持 AnyTLS，导入不了是正常的。
 
 VLESS 输出里 `local_http=404`、`external_http=404` 是**正常**的：
-普通 GET 访问 XHTTP 路径本就返回 404，两边一致说明隧道已通。
-若 `external_curl_failed`，多半是 Cloudflare Public Hostname 没配对，
-回第一步核对域名与端口，等一两分钟再测。
+普通 GET 访问 XHTTP 路径本就返回 404，两边一致说明隧道已通；
+VLESS-WS 普通 GET 访问 WS 路径返回 400（缺 Upgrade 头）同样正常，
+两边一致即通。若 `external_curl_failed`，固定隧道多半是 Cloudflare
+Public Hostname 没配对，回第一步核对域名与端口，等一两分钟再测；
+临时隧道先看服务器上 `/var/log/cloudflared-vless-ws.log` 有没有报错。
 
 ## 常见问题
 
 **端口被占（PORT_OCCUPIED）**：内部端口已被别的程序占用。
-换一个端口重新生成命令；VLESS 还要同步改 Cloudflare Service URL 的端口。
+换一个端口重新生成命令；VLESS 固定隧道还要同步改 Cloudflare Service URL 的端口。
 脚本绝不会擅自换端口或停掉你的已有服务。
 
 **已有实例（ALREADY_EXISTS）**：之前装过（或装一半失败）。
-确认不要旧配置后删掉再重跑：VLESS 删 `/opt/vless-xhttp` 及对应服务文件；
+确认不要旧配置后删掉再重跑：VLESS 删 `/opt/vless-xhttp`、VLESS-WS 删 `/opt/vless-ws` 及对应服务文件；
 MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`；Hysteria2 删 `/opt/hysteria2-forge`；TUIC 删 `/opt/tuic-forge`；AnyTLS 删 `/opt/anytls-forge`。里面有已生成的密钥/token，删了客户端配置要换新的，
 不确定先改名备份。
 
@@ -195,8 +217,9 @@ MASQUE 删 `/etc/volto`；TrustTunnel 删 `/opt/trusttunnel-xhttp`；Hysteria2 �
 **测速不通**：MASQUE / Hysteria2 / TUIC 查商家面板 UDP 映射与防火墙是否放行 UDP；
 AnyTLS 查 TCP 映射/放行，Surge 需 5.17.0+（iOS）才有 anytls 策略；
 TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HTTP/2 行（不带 `h3=true`）
-走 TCP 验证；VLESS 查 Cloudflare Tunnel 是否 Healthy、Public Hostname
-域名端口对不对；都确认配置复制完整、无多余空格换行。
+走 TCP 验证；VLESS 固定隧道查 Cloudflare Tunnel 是否 Healthy、Public Hostname
+域名端口对不对；VLESS-WS 临时隧道先确认域名没变（重启过就运行查看
+节点信息命令刷新最新域名）；都确认配置复制完整、无多余空格换行。
 
 **命令能转发给别人吗**：命令不含密码/token，可以。但装完打印的客户端
 配置含钥匙，不要发公开群。
@@ -230,12 +253,14 @@ TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HT
 单选如 `1`，多选如 `1,3`，`all` 全部删，`q` 退出什么都不删。
 选完先列出将删清单，输入 `yes` 才执行（输错或直接回车即取消，什么都不删）。
 一个协议都没装时脚本会直接提示退出。想跳过菜单直接指定协议，把命令末尾
-`| sh` 改成 `| env PROTOCOL=masque sh`（可选 `vless` / `trusttunnel` / `hysteria2` / `tuic` / `anytls` / `all`；
+`| sh` 改成 `| env PROTOCOL=masque sh`（可选 `vless` / `vless-ws` / `trusttunnel` / `hysteria2` / `tuic` / `anytls` / `all`；
 旧版 Snell 清理用 `PROTOCOL=snell`）。
 
 删什么：MASQUE 停并禁用 volto 服务，删程序、`/etc/volto` 配置与证书、
 日志及 volto 用户/组；VLESS 停并禁用 `vless-xhttp` 与 `cloudflared-vless`，
-删 `/opt/vless-xhttp`（含配置与 Tunnel token）及日志；TrustTunnel 停并
+删 `/opt/vless-xhttp`（含配置与 Tunnel token）及日志；VLESS-WS 停并禁用
+`vless-ws` 与 `cloudflared-vless-ws`，删 `/opt/vless-ws`（含配置与 token）
+及日志、vlessws 用户/组；TrustTunnel 停并
 禁用 `trusttunnel-xhttp` 服务，删 `/opt/trusttunnel-xhttp`（含配置与证书）
 及日志、trusttunnel 用户/组（官方默认 `/opt/trusttunnel` 不动）；
 Hysteria2 停并禁用 `hysteria2-forge`，删 `/opt/hysteria2-forge`
@@ -249,7 +274,8 @@ AnyTLS 停并禁用 `anytls-forge`，删 `/opt/anytls-forge`
 删完打印残留检查，看到 `UNINSTALL_DONE` 即完成。
 
 不删什么：你自己另装的其他实例一律不动。还有两处要手动收尾：
-VLESS 去 Cloudflare Zero Trust 后台删除 Tunnel（及对应 DNS 记录）；
+VLESS 固定隧道去 Cloudflare Zero Trust 后台删除 Tunnel（及对应 DNS 记录），
+临时隧道不用；
 MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 的 NAT 端口映射去商家面板删除。配置里有密码/密钥/token，
 删了客户端配置即失效，不确定先改名备份再卸载。
 
