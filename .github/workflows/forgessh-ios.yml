@@ -50,12 +50,12 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/ForgeSSH.xcarchive/Products/Applications/*.app Payload/
-          zip -r ForgeSSH-v0.1.1-unsigned.ipa Payload
-          ls -lh ForgeSSH-v0.1.1-unsigned.ipa
+          zip -r ForgeSSH-v0.1.2-unsigned.ipa Payload
+          ls -lh ForgeSSH-v0.1.2-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ForgeSSH-v0.1.1-unsigned-ipa
-          path: ios/ForgeSSH-v0.1.1-unsigned.ipa
+          name: ForgeSSH-v0.1.2-unsigned-ipa
+          path: ios/ForgeSSH-v0.1.2-unsigned.ipa
           retention-days: 30

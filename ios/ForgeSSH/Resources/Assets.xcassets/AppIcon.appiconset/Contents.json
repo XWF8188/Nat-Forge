@@ -2,9 +2,9 @@
   "images": [
     {
       "filename": "AppIcon.png",
-      "idiom": "iphone",
-      "scale": "1x",
-      "size": "1024x1024"
+      "idiom": "universal",
+      "size": "1024x1024",
+      "platform": "ios"
     },
     {
       "appearances": [
@@ -14,9 +14,9 @@
         }
       ],
       "filename": "AppIcon-dark.png",
-      "idiom": "iphone",
-      "scale": "1x",
-      "size": "1024x1024"
+      "idiom": "universal",
+      "size": "1024x1024",
+      "platform": "ios"
     },
     {
       "appearances": [
@@ -26,9 +26,9 @@
         }
       ],
       "filename": "AppIcon-tinted.png",
-      "idiom": "iphone",
-      "scale": "1x",
-      "size": "1024x1024"
+      "idiom": "universal",
+      "size": "1024x1024",
+      "platform": "ios"
     }
   ],
   "info": {
