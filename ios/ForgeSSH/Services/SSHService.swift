@@ -111,7 +111,7 @@ enum SSHService {
         command: String,
         secretToken: String? = nil
     ) -> AsyncStream<SSHRunEvent> {
-        AsyncStream<SSHRunEvent> { continuation in
+        AsyncStream<SSHRunEvent>(bufferingPolicy: .unbounded) { continuation in
             let task = Task {
                 let delegate = TOFUHostKeyDelegate(host: server.host, port: server.port)
                 var settings = SSHClientSettings(
