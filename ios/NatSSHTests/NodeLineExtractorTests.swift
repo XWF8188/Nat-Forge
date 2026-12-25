@@ -1,5 +1,5 @@
 import XCTest
-@testable import ForgeSSH
+@testable import NatSSH
 
 /// 节点配置提取：空地址（scheme 后无内容）必须过滤，正常链接保留。
 final class NodeLineExtractorTests: XCTestCase {

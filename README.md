@@ -1,6 +1,6 @@
-# tunnel-forge
+# Nat-Forge
 
-> **English summary:** tunnel-forge is a one-line-command node installer.
+> **English summary:** Nat-Forge is a one-line-command node installer.
 > Pick a protocol on the generator page, fill a few parameters, paste the
 > generated command into your VPS terminal, and it installs MASQUE
 > (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel
@@ -15,14 +15,14 @@
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
 不用在电脑装任何依赖，不用把 SSH 密码交给任何人。
 
-**生成器：https://tunnel.weibreeze.com/**
+**生成器：https://nat.weibreeze.com/**
 新手先看 [docs/guide.md](docs/guide.md) 详细教程。
 
-## ForgeSSH（iOS App）
+## NatSSH（iOS App）
 
-不想粘贴命令也可以用原生 iOS App **ForgeSSH**：SSH 连上服务器，选协议填参数，一键部署、查看节点、卸载，七个协议与生成器一致。固定隧道 Tunnel token 部署时弹窗输入，经加密通道送达，不进命令与日志。
+不想粘贴命令也可以用原生 iOS App **NatSSH**：SSH 连上服务器，选协议填参数，一键部署、查看节点、卸载，七个协议与生成器一致。固定隧道 Tunnel token 部署时弹窗输入，经加密通道送达，不进命令与日志。
 
-- 下载：[Releases](https://github.com/XWF8188/tunnel-forge/releases) 里的 `ForgeSSH-vX.Y.Z-unsigned.ipa`（未签名，需自备证书签名安装；最低系统 iOS 26）
+- 下载：[Releases](https://github.com/XWF8188/Nat-Forge/releases) 里的 `NatSSH-vX.Y.Z-unsigned.ipa`（未签名，需自备证书签名安装；最低系统 iOS 26）
 - 源码：[ios/](ios/)，构建 workflow 手动触发
 
 ## 快速开始
@@ -31,42 +31,42 @@
 
 ```bash
 # VLESS + XHTTP + Cloudflare Tunnel（token 运行时隐藏输入）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-xhttp.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-xhttp.sh) \
   | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10000 sh
 
 # VLESS + WS + Cloudflare Tunnel（启用 enc；固定隧道 token 运行时隐藏输入）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-ws.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-ws.sh) \
   | env NODE_NAME='VLESS-WS' TUNNEL_MODE=fixed TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT=10001 sh
 # 临时隧道版（免账号免 token，随机 trycloudflare.com 域名，重启后会变）：
 #   | env NODE_NAME='VLESS-WS' TUNNEL_MODE=quick INTERNAL_PORT=10001 sh
 
 # MASQUE（volto，Surge / sing-box；密码服务器自动生成）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/masque.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/masque.sh) \
   | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
 # TrustTunnel（AdGuard，TCP+UDP 同端口；Surge / 官方 App；密码服务器自动生成）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/trusttunnel.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/trusttunnel.sh) \
   | env NODE_NAME='TT-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
 # Hysteria2（UDP/QUIC，Surge 优先；密码服务器自动生成。默认单端口）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/hysteria2.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/hysteria2.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/hysteria2.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/hysteria2.sh) \
   | env NODE_NAME='HY2-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # 端口跳跃版（每 30 秒换端口；需整段 UDP 直达，NAT 单映射机器不能用）：
 #   | env NODE_NAME='HY2-01' PORT_HOPPING=1 PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' sh
 
 # TUIC v5（UDP/QUIC，只需一个 UDP 映射；Surge tuic-v5；UUID/密码服务器自动生成）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/tuic.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/tuic.sh) \
   | env NODE_NAME='TUIC-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 
 # AnyTLS（TCP，只需一个 TCP 映射；Surge；密码服务器自动生成）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh) \
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh) \
   | env NODE_NAME='ANYTLS-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 ```
 
@@ -82,8 +82,8 @@
 
 ```bash
 # 菜单选择：全部协议一起看，或只看单个协议（q 退出）
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | sh
 # 输统一短码打印本机全部协议节点信息：末尾 | sh 改成 | env CODE=tf-a1b2c3 sh
 # 只看单个协议：| env CODE=masque sh（CODE=all 同全部）
 ```
@@ -105,8 +105,8 @@
 ```bash
 # 自适应：自动检测本机已装协议，终端列菜单选择（单选/多选如 1,3 / all / q），
 # 选完列清单，输入 yes 才执行；一个都没装会提示退出
-(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
-  || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
+(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh \
+  || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh) | sh
 # 可选：跳过菜单指定协议，把末尾 | sh 改成 | env PROTOCOL=masque sh
 # （PROTOCOL=masque / vless / vless-ws / trusttunnel / hysteria2 / tuic / anytls / all；旧版 Snell 清理用 PROTOCOL=snell）
 ```

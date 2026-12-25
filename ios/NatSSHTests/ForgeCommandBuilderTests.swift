@@ -1,10 +1,10 @@
 import XCTest
-@testable import ForgeSSH
+@testable import NatSSH
 
 /// 命令生成对照测试：期望值逐字来自站点生成器 site/index.html 的
 /// buildCommand/render 逻辑（同一组输入在站点生成的命令）。
 final class ForgeCommandBuilderTests: XCTestCase {
-    private let raw = "https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/"
+    private let raw = "https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/"
 
     func testVlessXHTTP() {
         var config = ForgeConfig()

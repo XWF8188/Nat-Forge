@@ -20,8 +20,8 @@ let cmd = buildCommand("vless-xhttp.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-xhttp.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-xhttp.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-xhttp.sh)" +
     " | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT='10000'" +
     " XHTTP_PATH='/xhttp-abc123' CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
 );
@@ -41,15 +41,15 @@ assert(!/[^'] ; rm/.test(cmd.replace(/'\\''/g, "")), "疑似未转义注入");
 // 卸载命令：无参 = 自适应菜单（不带 PROTOCOL），带 wget 兜底
 assert.strictEqual(
   buildUninstallCommand(),
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh"
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh) | sh"
 );
 // 指定协议非交互：四档 + 旧版 Snell 清理都走 uninstall.sh + PROTOCOL
 for (const p of ["masque", "vless", "vless-ws", "trusttunnel", "hysteria2", "tuic", "anytls", "snell", "all"]) {
   assert.strictEqual(
     buildUninstallCommand(p),
-    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh" +
-      " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh)" +
+    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh" +
+      " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh)" +
       " | env PROTOCOL='" + p + "' sh"
   );
 }
@@ -57,14 +57,14 @@ for (const p of ["masque", "vless", "vless-ws", "trusttunnel", "hysteria2", "tui
 // 查看节点信息命令：无参 = 菜单，带统一短码打印全部 / 协议名只看单个，带 wget 兜底
 assert.strictEqual(
   buildInfoCommand(),
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh"
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | sh"
 );
 for (const c of ["tf-a1b2c3", "all", "masque", "vless-ws", "tuic", "anytls"]) {
   assert.strictEqual(
     buildInfoCommand(c),
-    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh" +
-      " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh)" +
+    "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh" +
+      " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh)" +
       " | env CODE='" + c + "' sh"
   );
 }
@@ -80,8 +80,8 @@ cmd = buildCommand("vless-ws.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/vless-ws.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-ws.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/vless-ws.sh)" +
     " | env NODE_NAME='VLESS-WS' TUNNEL_MODE='fixed' TUNNEL_DOMAIN='node.example.com'" +
     " INTERNAL_PORT='10001' WS_PATH='/ws-abc123'" +
     " CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
@@ -107,8 +107,8 @@ cmd = buildCommand("trusttunnel.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/trusttunnel.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/trusttunnel.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/trusttunnel.sh)" +
     " | env NODE_NAME='TT-01' USERNAME='surge' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
     " SERVER_HOST='203.0.113.10' sh"
 );
@@ -131,8 +131,8 @@ cmd = buildCommand("anytls.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh)" +
     " | env NODE_NAME='ANYTLS-01' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
     " SERVER_HOST='203.0.113.10' sh"
 );
@@ -144,8 +144,8 @@ cmd = buildCommand("tuic.sh", {
 });
 assert.strictEqual(
   cmd,
-  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh" +
-    " || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh)" +
+  "(curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/tuic.sh" +
+    " || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/tuic.sh)" +
     " | env NODE_NAME='TUIC-01' PUBLIC_PORT='443' INTERNAL_PORT='443'" +
     " SERVER_HOST='203.0.113.10' sh"
 );

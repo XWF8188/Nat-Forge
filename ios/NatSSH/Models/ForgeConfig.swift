@@ -1,6 +1,6 @@
 import Foundation
 
-/// tunnel-forge 七个协议的目录，顺序/分组/描述与站点生成器
+/// Nat-Forge 七个协议的目录，顺序/分组/描述与站点生成器
 /// （site/index.html 的 PROTOCOL_GROUPS / PROTOCOLS）一致。
 /// TrustTunnel 是 TCP+UDP 双栈，只放 UDP 组，避免同一协议两张卡。
 struct ForgeProtocol: Identifiable, Hashable {

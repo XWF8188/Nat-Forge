@@ -1,4 +1,4 @@
-# tunnel-forge 新手教程
+# Nat-Forge 新手教程
 
 一行命令在自己的 VPS 上装节点：网页生成命令，SSH 粘贴回车，装完导入客户端。
 不用在电脑装任何软件，不用把 SSH 密码告诉任何人。
@@ -67,7 +67,7 @@ VLESS-WS 选**临时隧道**的跳过这一步：不用 Cloudflare 账号、不�
 
 ## 第二步：打开生成器填参数
 
-打开 https://tunnel.weibreeze.com/ ，选协议标签。
+打开 https://nat.weibreeze.com/ ，选协议标签。
 
 VLESS 逐项：
 

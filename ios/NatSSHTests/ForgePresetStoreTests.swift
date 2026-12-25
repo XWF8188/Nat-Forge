@@ -1,5 +1,5 @@
 import XCTest
-@testable import ForgeSSH
+@testable import NatSSH
 
 final class ForgePresetStoreTests: XCTestCase {
 

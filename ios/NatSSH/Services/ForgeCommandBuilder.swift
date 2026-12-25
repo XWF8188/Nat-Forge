@@ -5,7 +5,7 @@ import Foundation
 /// Tunnel token 永不进这里生成的命令——部署时经 SSHService 的
 /// secretToken 通道单独喂给服务器（见 SSHService）。
 enum ForgeCommandBuilder {
-    static let rawBase = "https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/"
+    static let rawBase = "https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/"
 
     /// 与站点 shellQuote 一致：单引号包裹，内部单引号转义为 '\''。
     static func shellQuoted(_ value: String) -> String {

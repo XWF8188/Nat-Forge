@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ForgeSSH icons inspired by App Store SSH apps, redrawn with changes."""
+"""NatSSH icons inspired by App Store SSH apps, redrawn with changes."""
 from PIL import Image, ImageDraw, ImageFilter
 import os
 
@@ -39,14 +39,14 @@ chevron(ImageDraw.Draw(chev), 470, 512, 460, 120, (124, 58, 237, 255))
 img.alpha_composite(chev)
 d = ImageDraw.Draw(img)
 bolt(d, 745, 690, 260)
-save(img, "forgessh-ref-1-prompt.png")
+save(img, "natssh-ref-1-prompt.png")
 
 # 2: WebSSH-style white, violet chevron + orange underscore bar (changed colors + bar position)
 img = Image.new("RGB", (S, S), (255, 255, 255)).convert("RGBA")
 d = ImageDraw.Draw(img)
 chevron(d, 400, 430, 380, 130, (124, 58, 237, 255))
 d.rounded_rectangle([560, 660, 830, 745], radius=42, fill=(249, 115, 22, 255))
-save(img, "forgessh-ref-2-webssh.png")
+save(img, "natssh-ref-2-webssh.png")
 
 # 3: Termius-style dark navy, silver tunnel arch outline with >_ inside (changed: arch not cloud)
 img = vgrad((30, 41, 82), (10, 14, 38)).convert("RGBA")
@@ -55,11 +55,11 @@ d.rounded_rectangle([212, 212, 812, 812], radius=300, outline=(203, 213, 225, 25
 d.rounded_rectangle([300, 300, 724, 724], radius=212, outline=(100, 116, 139, 255), width=16)
 chevron(d, 450, 512, 200, 52, (226, 232, 240, 255))
 d.rounded_rectangle([560, 565, 660, 605], radius=20, fill=(226, 232, 240, 255))
-save(img, "forgessh-ref-3-termius.png")
+save(img, "natssh-ref-3-termius.png")
 
 # 4: Blink-style circle slash, violet gradient bg, white ring, bolt-slash (changed colors + symbol)
 img = vgrad((124, 58, 237), (76, 29, 149)).convert("RGBA")
 d = ImageDraw.Draw(img)
 d.ellipse([162, 162, 862, 862], outline=(255, 255, 255, 255), width=52)
 bolt(d, 512, 512, 460, (255, 255, 255))
-save(img, "forgessh-ref-4-blink.png")
+save(img, "natssh-ref-4-blink.png")

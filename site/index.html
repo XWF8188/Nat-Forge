@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>tunnel-forge — 一行命令装节点</title>
+<title>Nat-Forge — 一行命令装节点</title>
 <meta name="description" content="网页选协议填参数，生成一行 SSH 命令，粘贴到 VPS 终端回车安装 MASQUE / VLESS+XHTTP+Cloudflare Tunnel / VLESS+WS+Cloudflare Tunnel / TrustTunnel / Hysteria2 / TUIC / AnyTLS 节点。全平台客户端，敏感 token 不进命令。">
 <script>
   (function(){try{var t=localStorage.getItem('tf-theme');if(t==='light'||t==='dark'||t==='auto')document.documentElement.dataset.theme=t;}catch(e){}})();
@@ -202,7 +202,7 @@
 <body>
 <header>
   <div class="topbar">
-    <a class="brand" href="#"><span class="brand-mark">✳</span>tunnel-forge<i>一行命令装节点</i></a>
+    <a class="brand" href="#"><span class="brand-mark">✳</span>Nat-Forge<i>一行命令装节点</i></a>
     <div class="theme-switch" role="group" aria-label="显示模式">
       <button type="button" data-theme-choice="light" aria-pressed="false">日间</button>
       <button type="button" data-theme-choice="dark" aria-pressed="false">夜间</button>
@@ -418,7 +418,7 @@
       <pre><code id="info-cmd"></code></pre>
       <div class="actions">
         <button class="btn" id="copy-info" type="button">复制查看命令</button>
-        <a class="btn ghost" href="https://github.com/XWF8188/tunnel-forge/blob/main/install/info.sh"
+        <a class="btn ghost" href="https://github.com/XWF8188/Nat-Forge/blob/main/install/info.sh"
           target="_blank" rel="noopener">先看查看脚本源码</a>
         <span class="muted" id="copied-info" hidden>已复制，去 VPS 终端粘贴回车，按菜单选择。</span>
       </div>
@@ -432,7 +432,7 @@
       <pre><code id="uninstall-cmd"></code></pre>
       <div class="actions">
         <button class="btn" id="copy-uninstall" type="button">复制卸载命令</button>
-        <a class="btn ghost" href="https://github.com/XWF8188/tunnel-forge/blob/main/install/uninstall.sh"
+        <a class="btn ghost" href="https://github.com/XWF8188/Nat-Forge/blob/main/install/uninstall.sh"
           target="_blank" rel="noopener">先看卸载脚本源码</a>
         <span class="muted" id="copied-uninstall" hidden>已复制，去 VPS 终端粘贴回车，按菜单选择。</span>
       </div>
@@ -473,17 +473,17 @@
   <p class="muted">命令自带 wget 兜底：极简 Alpine 没预装 curl 时会自动改用 wget 下载脚本。
     服务器：Alpine/OpenRC 与 Debian/Ubuntu systemd，amd64 / arm64，七个协议都支持（TrustTunnel / Hysteria2 / AnyTLS 官方包为静态链接，TUIC 为 musl 静态链接）。
     详细步骤见
-    <a href="https://github.com/XWF8188/tunnel-forge/blob/main/docs/guide.md">新手教程</a>。</p>
+    <a href="https://github.com/XWF8188/Nat-Forge/blob/main/docs/guide.md">新手教程</a>。</p>
 </section>
 </main>
 <footer>
-  <p><a href="https://github.com/XWF8188/tunnel-forge">GitHub 仓库</a> · MIT ·
+  <p><a href="https://github.com/XWF8188/Nat-Forge">GitHub 仓库</a> · MIT ·
     通用部署工具，请仅在你拥有或获授权管理的服务器上使用，并遵守所在地区法律法规。</p>
 </footer>
 <script>
 "use strict";
 /* === generator-logic-start（tests 抽取此段验证拼接与转义）=== */
-var RAW = "https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/";
+var RAW = "https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/";
 /* 协议分区数据：加新协议在此加一条（group 选 udp/tcp）+ 对应表单与 env 拼接即可。
    双栈协议只放一处并标 transport，避免同一协议出现两张卡混淆选择。 */
 var PROTOCOL_GROUPS = [
@@ -638,7 +638,7 @@ function render() {
     });
   }
   $("cmd").textContent = cmd;
-  $("src").href = "https://github.com/XWF8188/tunnel-forge/blob/main/install/" + script;
+  $("src").href = "https://github.com/XWF8188/Nat-Forge/blob/main/install/" + script;
   $("copied").hidden = true;
 }
 function select(p) {

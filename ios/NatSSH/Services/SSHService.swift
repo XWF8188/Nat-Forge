@@ -153,7 +153,7 @@ enum SSHService {
 
                     var effectiveCommand = command
                     if let secretToken, !secretToken.isEmpty {
-                        let tokenFile = "/tmp/.forgessh-token-\(ForgeCommandBuilder.randomHex(bytes: 8))"
+                        let tokenFile = "/tmp/.natssh-token-\(ForgeCommandBuilder.randomHex(bytes: 8))"
                         // 先以 0600 建空文件，再 SFTP 写入，避免默认权限窗口
                         _ = try await connected.executeCommand(
                             "umask 077; : > \(ForgeCommandBuilder.shellQuoted(tokenFile))"

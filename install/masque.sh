@@ -1,9 +1,9 @@
 #!/bin/sh
-# tunnel-forge: MASQUE（volto）一键安装（客户端：Surge masque 策略 / sing-box 1.15+ http 出站 version 3；
+# Nat-Forge: MASQUE（volto）一键安装（客户端：Surge masque 策略 / sing-box 1.15+ http 出站 version 3；
 #   v2rayN/Xray 的 masque 是 CONNECT-IP，不同协议，连不上）
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/masque.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/masque.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/masque.sh) \
 #     | env NODE_NAME='MASQUE-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # systemd（Debian/Ubuntu）：官方安装器固定版本、不开自动更新 timer，
 #   安装器自带 release 签名 + SHA256SUMS 校验，先下载到文件再运行。
@@ -67,12 +67,12 @@ tf_save_node() { # tf_save_node <协议> <存有节点信息全文的临时文�
     fi
   fi
   TF_TMP="$TF_DIR/.$1.tmp"
-  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
+  if ( umask 077; { echo "# Nat-Forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
      && chmod 600 "$TF_TMP" && mv "$TF_TMP" "$TF_DIR/$1.txt"; then
     echo ""
     echo "节点信息已保存，本机统一短码: $TF_CODE（全部协议共用这一个短码）"
     echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或生成器「查看节点信息」区复制）："
-    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | env CODE=$TF_CODE sh"
+    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | env CODE=$TF_CODE sh"
     echo "NOTE 节点信息含密码，只存在本机 $TF_DIR/$1.txt（0600），别外发。"
   else
     rm -f "$TF_TMP" 2>/dev/null || true

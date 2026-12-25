@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ForgeSSH icon candidates drawn in code, ArgoSSH liquid-glass form."""
+"""NatSSH icon candidates drawn in code, ArgoSSH liquid-glass form."""
 from PIL import Image, ImageDraw, ImageFilter
 import math, os
 
@@ -73,21 +73,21 @@ def make(name, draw_fn):
     print(p)
 
 # 1: > + flame
-make("forgessh-code-1-flame.png", lambda d: (chevron(d, 400, 512, 300), flame(d, 660, 512, 380)))
+make("natssh-code-1-flame.png", lambda d: (chevron(d, 400, 512, 300), flame(d, 660, 512, 380)))
 # 2: tunnel rings
 def rings(d):
     for i, r in enumerate([250, 185, 122, 62]):
         a = 255 - i*28
         d.ellipse([512-r, 512-r, 512+r, 512+r], outline=(255, 255, 255, a), width=34)
     d.ellipse([512-26, 512-26, 512+26, 512+26], fill=(94, 234, 212, 255))
-make("forgessh-code-2-rings.png", rings)
+make("natssh-code-2-rings.png", rings)
 # 3: F + bolt
 def f_bolt(d):
     d.rounded_rectangle([330, 330, 400, 694], radius=18, fill=(255, 255, 255, 255))
     d.rounded_rectangle([330, 330, 560, 400], radius=18, fill=(255, 255, 255, 255))
     d.rounded_rectangle([330, 477, 520, 540], radius=18, fill=(255, 255, 255, 255))
     bolt(d, 660, 512, 400)
-make("forgessh-code-3-f.png", f_bolt)
+make("natssh-code-3-f.png", f_bolt)
 # 4: anvil + sparks
 def anvil(d):
     d.polygon([(300, 430), (724, 430), (640, 510), (560, 510), (560, 590),
@@ -95,4 +95,4 @@ def anvil(d):
                (464, 510), (384, 510)], fill=(255, 255, 255, 255))
     for (x, y, r) in [(420, 350, 16), (512, 300, 20), (604, 350, 16), (466, 262, 12), (558, 262, 12)]:
         d.ellipse([x-r, y-r, x+r, y+r], fill=(249, 115, 22, 255))
-make("forgessh-code-4-anvil.png", anvil)
+make("natssh-code-4-anvil.png", anvil)

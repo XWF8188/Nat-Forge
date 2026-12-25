@@ -5,7 +5,7 @@ title: "[Feature] "
 labels: enhancement
 ---
 
-**范围**：生成器网站 / 安装脚本 / ForgeSSH App
+**范围**：生成器网站 / 安装脚本 / NatSSH App
 
 **想要的功能**
 

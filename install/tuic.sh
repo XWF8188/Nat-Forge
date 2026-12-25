@@ -1,5 +1,5 @@
 #!/bin/sh
-# tunnel-forge: TUIC v5 一键安装（UDP / QUIC）
+# Nat-Forge: TUIC v5 一键安装（UDP / QUIC）
 # 服务端：Itsusinn/tuic 的 tuic-server（musl 静态链接，Alpine/OpenRC 与
 #   Debian/Ubuntu systemd 都可跑）。固定版本 + SHA256 校验。
 # 客户端：Surge tuic-v5 策略（优先，uuid+password，UDP relay 默认支持）；
@@ -8,8 +8,8 @@
 #   server-cert-fingerprint-sha256 指纹 pin，不用 skip-cert-verify；
 #   重启不换证书，指纹不变。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/tuic.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/tuic.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/tuic.sh) \
 #     | env NODE_NAME='TUIC-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # 只需一个 UDP 端口映射（NAT 小鸡建 UDP 映射即可）。独立目录
 # /opt/tuic-forge 与服务名 tuic-forge。监听 [::] 双栈。端口被占或已有
@@ -73,12 +73,12 @@ tf_save_node() { # tf_save_node <协议> <存有节点信息全文的临时文�
     fi
   fi
   TF_TMP="$TF_DIR/.$1.tmp"
-  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
+  if ( umask 077; { echo "# Nat-Forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
      && chmod 600 "$TF_TMP" && mv "$TF_TMP" "$TF_DIR/$1.txt"; then
     echo ""
     echo "节点信息已保存，本机统一短码: $TF_CODE（全部协议共用这一个短码）"
     echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或生成器「查看节点信息」区复制）："
-    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | env CODE=$TF_CODE sh"
+    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | env CODE=$TF_CODE sh"
     echo "NOTE 节点信息含密码，只存在本机 $TF_DIR/$1.txt（0600），别外发。"
   else
     rm -f "$TF_TMP" 2>/dev/null || true
@@ -265,7 +265,7 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
   cat > "/etc/systemd/system/$SERVICE.service" <<EOS
 [Unit]
-Description=TUIC v5 server (tunnel-forge)
+Description=TUIC v5 server (Nat-Forge)
 After=network-online.target
 Wants=network-online.target
 
@@ -290,7 +290,7 @@ elif command -v rc-service >/dev/null 2>&1; then
   cat > "/etc/init.d/$SERVICE" <<EOS
 #!/sbin/openrc-run
 name="$SERVICE"
-description="TUIC v5 server (tunnel-forge)"
+description="TUIC v5 server (Nat-Forge)"
 command="$INSTALL_DIR/tuic-server"
 command_args="-c $INSTALL_DIR/config.toml"
 command_user="$RUN_USER:$RUN_GROUP"

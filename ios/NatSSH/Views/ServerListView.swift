@@ -35,7 +35,7 @@ struct ServerListView: View {
             .padding(.horizontal, GlassTheme.pagePadding)
             .padding(.vertical, GlassTheme.cardSpacing)
             .glassPage()
-            .navigationTitle("ForgeSSH")
+            .navigationTitle("NatSSH")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
@@ -96,7 +96,7 @@ struct ServerListView: View {
     private var versionText: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-        return "ForgeSSH v\(version) (\(build))"
+        return "NatSSH v\(version) (\(build))"
     }
 
     private var emptyState: some View {

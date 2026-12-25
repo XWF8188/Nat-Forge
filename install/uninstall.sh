@@ -1,10 +1,10 @@
 #!/bin/sh
-# tunnel-forge: 卸载 MASQUE（volto）/ VLESS+XHTTP+Cloudflare Tunnel / VLESS+WS+Cloudflare Tunnel / TrustTunnel / Hysteria2 / TUIC / AnyTLS
+# Nat-Forge: 卸载 MASQUE（volto）/ VLESS+XHTTP+Cloudflare Tunnel / VLESS+WS+Cloudflare Tunnel / TrustTunnel / Hysteria2 / TUIC / AnyTLS
 # 另保留旧版 Snell v6（snell-forge）的清理能力：生成器已移除 Snell 入口，
 # 但此前装过的机器仍可在此检测并卸载（PROTOCOL=snell 或菜单选择）。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/uninstall.sh) | sh
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh) | sh
 # 不带参数：自动检测本机已装的协议，列菜单在终端里选（单选/多选如 1,3 / all / q 退出）。
 # 指定协议（非交互）：| env PROTOCOL=masque sh   # masque|vless|vless-ws|trusttunnel|hysteria2|tuic|anytls|snell|all，参数形式也可
 # 删前列出清单并在终端确认（输入 yes 才执行）；FORCE=1 跳过确认。
@@ -192,7 +192,7 @@ REMAINING_NODES=0
 if [ -d "$TF_BASE/nodes" ]; then
   for f in "$TF_BASE/nodes"/*.txt; do
     [ -f "$f" ] || continue
-    NP=$(sed -n '1s/^# tunnel-forge protocol=\([a-z0-9-]*\).*/\1/p' "$f" 2>/dev/null)
+    NP=$(sed -n '1s/^# Nat-Forge protocol=\([a-z0-9-]*\).*/\1/p' "$f" 2>/dev/null)
     [ -n "$NP" ] || NP=$(basename "$f" .txt)
     if has "$NP"; then
       NODE_FILES="$NODE_FILES $f"

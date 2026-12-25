@@ -1,5 +1,5 @@
 #!/bin/sh
-# tunnel-forge: AnyTLS 一键安装（TCP，UDP 走 TCP 隧道转发）
+# Nat-Forge: AnyTLS 一键安装（TCP，UDP 走 TCP 隧道转发）
 # 服务端：官方参考实现 anytls/anytls-go 的 anytls-server（静态链接 Go，
 #   Alpine/OpenRC 与 Debian/Ubuntu systemd 都可跑）。固定版本 + SHA256 校验。
 # 客户端：Surge anytls 策略（v2，iOS 5.17.0+/Mac 6.4.3+，优先）；
@@ -13,8 +13,8 @@
 #   （本机 ps 可见）。本脚本把密码存配置文件（0600），启动脚本从文件读
 #   再 exec，避免密码进生成命令与服务定义，但 ps 可见这一点改不掉。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/anytls.sh) \
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh) \
 #     | env NODE_NAME='ANYTLS-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
 # 只需一个 TCP 端口映射（NAT 小鸡建 TCP 映射即可）。独立目录
 # /opt/anytls-forge 与服务名 anytls-forge。端口被占或已有实例停下报错，
@@ -78,12 +78,12 @@ tf_save_node() { # tf_save_node <协议> <存有节点信息全文的临时文�
     fi
   fi
   TF_TMP="$TF_DIR/.$1.tmp"
-  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
+  if ( umask 077; { echo "# Nat-Forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
      && chmod 600 "$TF_TMP" && mv "$TF_TMP" "$TF_DIR/$1.txt"; then
     echo ""
     echo "节点信息已保存，本机统一短码: $TF_CODE（全部协议共用这一个短码）"
     echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或生成器「查看节点信息」区复制）："
-    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | env CODE=$TF_CODE sh"
+    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | env CODE=$TF_CODE sh"
     echo "NOTE 节点信息含密码，只存在本机 $TF_DIR/$1.txt（0600），别外发。"
   else
     rm -f "$TF_TMP" 2>/dev/null || true
@@ -224,7 +224,7 @@ fi
   } > config.env )
 cat > run.sh <<'EOS'
 #!/bin/sh
-# tunnel-forge: 从配置文件读端口/密码再 exec anytls-server。
+# Nat-Forge: 从配置文件读端口/密码再 exec anytls-server。
 # 密码经 -p 传入，本机 ps 可见（anytls-server 参考实现限制）。
 set -eu
 cd /opt/anytls-forge
@@ -248,7 +248,7 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
   cat > "/etc/systemd/system/$SERVICE.service" <<EOS
 [Unit]
-Description=AnyTLS server (tunnel-forge)
+Description=AnyTLS server (Nat-Forge)
 After=network-online.target
 Wants=network-online.target
 
@@ -273,7 +273,7 @@ elif command -v rc-service >/dev/null 2>&1; then
   cat > "/etc/init.d/$SERVICE" <<EOS
 #!/sbin/openrc-run
 name="$SERVICE"
-description="AnyTLS server (tunnel-forge)"
+description="AnyTLS server (Nat-Forge)"
 command="/bin/sh"
 command_args="$INSTALL_DIR/run.sh"
 command_user="$RUN_USER:$RUN_GROUP"

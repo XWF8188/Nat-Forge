@@ -105,7 +105,7 @@ struct DeployView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("服务器：\(server.displayName)（\(server.host)）\n只删 tunnel-forge 装的 \(proto.name) 服务与文件，不碰其他实例。Cloudflare Tunnel 与 NAT 端口映射需去各自后台删。")
+            Text("服务器：\(server.displayName)（\(server.host)）\n只删 Nat-Forge 装的 \(proto.name) 服务与文件，不碰其他实例。Cloudflare Tunnel 与 NAT 端口映射需去各自后台删。")
         }
         .confirmationDialog("卸载全部协议？", isPresented: $confirmUninstallAll, titleVisibility: .visible) {
             Button("全部卸载", role: .destructive) {
@@ -116,7 +116,7 @@ struct DeployView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("服务器：\(server.displayName)（\(server.host)）\n删除 tunnel-forge 在这台机器上装的全部协议服务与文件，不碰其他实例。")
+            Text("服务器：\(server.displayName)（\(server.host)）\n删除 Nat-Forge 在这台机器上装的全部协议服务与文件，不碰其他实例。")
         }
     }
 
@@ -216,7 +216,7 @@ struct DeployView: View {
     private var previewCard: some View {
         GlassCard(
             title: "命令预览",
-            footer: "与 tunnel-forge 站点生成器生成的一行命令一致。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。"
+            footer: "与 Nat-Forge 站点生成器生成的一行命令一致。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。"
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {

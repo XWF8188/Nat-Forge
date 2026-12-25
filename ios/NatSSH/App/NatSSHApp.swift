@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ForgeSSHApp: App {
+struct NatSSHApp: App {
     @StateObject private var serverStore = ServerStore()
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
 

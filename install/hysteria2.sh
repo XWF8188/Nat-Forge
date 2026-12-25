@@ -1,5 +1,5 @@
 #!/bin/sh
-# tunnel-forge: Hysteria2 一键安装（UDP / QUIC）
+# Nat-Forge: Hysteria2 一键安装（UDP / QUIC）
 # 客户端：Surge hysteria2 策略（优先）；另打印 hysteria2:// 分享链接
 #   （v2rayN 等）、Clash/Mihomo YAML、sing-box JSON。
 # 端口跳跃：可选。服务端 listen 写端口段，客户端每 30 秒在段内换端口
@@ -83,12 +83,12 @@ tf_save_node() { # tf_save_node <协议> <存有节点信息全文的临时文�
     fi
   fi
   TF_TMP="$TF_DIR/.$1.tmp"
-  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
+  if ( umask 077; { echo "# Nat-Forge protocol=$1 code=$TF_CODE"; cat "$2"; } > "$TF_TMP" ) 2>/dev/null \
      && chmod 600 "$TF_TMP" && mv "$TF_TMP" "$TF_DIR/$1.txt"; then
     echo ""
     echo "节点信息已保存，本机统一短码: $TF_CODE（全部协议共用这一个短码）"
     echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或生成器「查看节点信息」区复制）："
-    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | env CODE=$TF_CODE sh"
+    echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | env CODE=$TF_CODE sh"
     echo "NOTE 节点信息含密码，只存在本机 $TF_DIR/$1.txt（0600），别外发。"
   else
     rm -f "$TF_TMP" 2>/dev/null || true
@@ -287,7 +287,7 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
   cat > "/etc/systemd/system/$SERVICE.service" <<EOS
 [Unit]
-Description=Hysteria2 server (tunnel-forge)
+Description=Hysteria2 server (Nat-Forge)
 After=network-online.target
 Wants=network-online.target
 
@@ -312,7 +312,7 @@ elif command -v rc-service >/dev/null 2>&1; then
   cat > "/etc/init.d/$SERVICE" <<EOS
 #!/sbin/openrc-run
 name="$SERVICE"
-description="Hysteria2 server (tunnel-forge)"
+description="Hysteria2 server (Nat-Forge)"
 command="$INSTALL_DIR/hysteria"
 command_args="server -c $INSTALL_DIR/config.yaml"
 command_user="$RUN_USER:$RUN_GROUP"

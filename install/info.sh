@@ -1,10 +1,10 @@
 #!/bin/sh
-# tunnel-forge: 查看已保存的节点信息（安装成功时自动存档）
+# Nat-Forge: 查看已保存的节点信息（安装成功时自动存档）
 # 短码是机器级统一的（形如 tf-a1b2c3）：一台机器全部协议共用同一个短码，
 # 存在 /etc/tunnel-forge/code；节点信息按协议存在 /etc/tunnel-forge/nodes/<协议>.txt。
 # 用法（在 VPS 终端粘贴生成器给出的命令）：
-#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh \
-#     || wget -qO- https://raw.githubusercontent.com/XWF8188/tunnel-forge/main/install/info.sh) | sh
+#   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh \
+#     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | sh
 # 不带参数：菜单选择（全部 / 单个协议，q 退出）。
 # 带统一短码：| env CODE=tf-a1b2c3 sh   # 打印本机全部协议节点信息（参数形式也可）
 # 只看单个协议：| env CODE=masque sh     # masque / vless / vless-ws / trusttunnel / hysteria2 / tuic / anytls；CODE=all 同全部
@@ -37,7 +37,7 @@ label() {
 }
 print_proto() {
   echo "================ 节点信息：$(label "$1") ================"
-  sed '1{/^# tunnel-forge protocol=/d;}' "$NODES_DIR/$1.txt"
+  sed '1{/^# Nat-Forge protocol=/d;}' "$NODES_DIR/$1.txt"
   echo "=================================================================="
 }
 print_all() {
@@ -176,7 +176,7 @@ save_backfill() { # save_backfill <协议> <临时文件>
   mkdir -p "$NODES_DIR" 2>/dev/null || return 1
   chmod 700 "$BASE_DIR" "$NODES_DIR" 2>/dev/null || true
   TMPF="$NODES_DIR/.$1.tmp"
-  if ( umask 077; { echo "# tunnel-forge protocol=$1 code=$MACHINE_CODE"; cat "$2"; } > "$TMPF" ) 2>/dev/null \
+  if ( umask 077; { echo "# Nat-Forge protocol=$1 code=$MACHINE_CODE"; cat "$2"; } > "$TMPF" ) 2>/dev/null \
      && chmod 600 "$TMPF" && mv "$TMPF" "$NODES_DIR/$1.txt"; then
     echo "已为老节点 $(label "$1") 自动补档（从现有配置读回，统一短码: $MACHINE_CODE）。"
     return 0
@@ -544,8 +544,8 @@ done
 PROTOS=$(echo $PROTOS)
 
 if [ -z "$PROTOS" ]; then
-  echo "本机没有已保存的 tunnel-forge 节点信息（$NODES_DIR 为空）。"
-  echo "说明：本机未检测到 tunnel-forge 已装协议（老节点会自动补档，检测不到说明没装或已卸载）。"
+  echo "本机没有已保存的 Nat-Forge 节点信息（$NODES_DIR 为空）。"
+  echo "说明：本机未检测到 Nat-Forge 已装协议（老节点会自动补档，检测不到说明没装或已卸载）。"
   exit 0
 fi
 
@@ -584,7 +584,7 @@ if [ ! -r /dev/tty ]; then
   exit 2
 fi
 while :; do
-  echo "本机 tunnel-forge 节点信息${MACHINE_CODE:+（统一短码: $MACHINE_CODE）}，选择要查看的："
+  echo "本机 Nat-Forge 节点信息${MACHINE_CODE:+（统一短码: $MACHINE_CODE）}，选择要查看的："
   echo "  all) 全部协议一起打印"
   i=0
   for p in $PROTOS; do

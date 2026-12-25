@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ForgeSSH leaf icon redrawn from Wen's reference (colors unchanged)."""
+"""NatSSH leaf icon redrawn from Wen's reference (colors unchanged)."""
 from PIL import Image, ImageDraw, ImageFilter
 import math
 
@@ -51,11 +51,11 @@ bot = (cx - SS * 0.20, SS * 0.97)
 d.line([top, bot], fill=(30, 20, 40), width=int(SS * 0.012))
 
 out = img.resize((1024, 1024), Image.LANCZOS)
-out.save("/home/hatch/workspace/imagine_media/forgessh-icon-leaf.png")
+out.save("/home/hatch/workspace/imagine_media/natssh-icon-leaf.png")
 # rounded-corner transparent version
 rgba = out.convert("RGBA")
 m = Image.new("L", (1024, 1024), 0)
 ImageDraw.Draw(m).rounded_rectangle([0, 0, 1024, 1024], radius=230, fill=255)
 rgba.putalpha(m)
-rgba.save("/home/hatch/workspace/imagine_media/forgessh-icon-leaf-rounded.png")
+rgba.save("/home/hatch/workspace/imagine_media/natssh-icon-leaf-rounded.png")
 print("ok")
