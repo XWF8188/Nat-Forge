@@ -161,7 +161,7 @@ enum SSHService {
                         let sftp = try await connected.openSFTP()
                         do {
                             try await sftp.withFile(filePath: tokenFile, flags: [.write]) { file in
-                                try await file.write(ByteBuffer(string: secretToken, at: 0))
+                                try await file.write(ByteBuffer(string: secretToken))
                             }
                             try await sftp.close()
                         } catch {
