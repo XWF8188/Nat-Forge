@@ -1,0 +1,246 @@
+import Foundation
+
+/// tunnel-forge 七个协议的目录，顺序/分组/描述与站点生成器
+/// （site/index.html 的 PROTOCOL_GROUPS / PROTOCOLS）一致。
+/// TrustTunnel 是 TCP+UDP 双栈，只放 UDP 组，避免同一协议两张卡。
+struct ForgeProtocol: Identifiable, Hashable {
+    let id: String          // masque / trusttunnel / hysteria2 / tuic / vless / vless-ws / anytls
+    let name: String
+    let desc: String
+    let transport: String
+    let group: Group
+    let script: String      // install/ 下的脚本名
+
+    enum Group: String, CaseIterable {
+        case udp = "UDP 协议"
+        case tcp = "TCP 协议"
+
+        var hint: String {
+            switch self {
+            case .udp: return "延迟低、抗丢包，速度快；但有些网络会压制或封 UDP，连不上时换 TCP 组。"
+            case .tcp: return "兼容性最好、最稳，几乎所有网络都能连，延迟略高。TrustTunnel 为 TCP+UDP 双栈，在 UDP 组，也可走 TCP。"
+            }
+        }
+    }
+
+    /// 固定隧道需要 Cloudflare Tunnel token（运行时隐藏输入，不存预设、不进命令）。
+    func needsTunnelToken(config: ForgeConfig) -> Bool {
+        switch id {
+        case "vless": return true
+        case "vless-ws": return config.vlessWS.mode == "fixed"
+        default: return false
+        }
+    }
+}
+
+enum ForgeCatalog {
+    static let all: [ForgeProtocol] = [
+        .init(id: "masque", name: "MASQUE", desc: "volto · HTTP/3 · Surge / sing-box",
+              transport: "UDP", group: .udp, script: "masque.sh"),
+        .init(id: "trusttunnel", name: "TrustTunnel", desc: "AdGuard · 同端口双栈 · Surge / 官方 App",
+              transport: "TCP+UDP 双栈", group: .udp, script: "trusttunnel.sh"),
+        .init(id: "hysteria2", name: "Hysteria2", desc: "QUIC · 单端口 · 可选端口跳跃 30 秒",
+              transport: "UDP", group: .udp, script: "hysteria2.sh"),
+        .init(id: "tuic", name: "TUIC v5", desc: "QUIC · 只需一个 UDP 映射 · Surge tuic-v5",
+              transport: "UDP", group: .udp, script: "tuic.sh"),
+        .init(id: "vless", name: "VLESS + XHTTP + Cloudflare Tunnel", desc: "经 Cloudflare Tunnel · 全平台客户端",
+              transport: "TCP", group: .tcp, script: "vless-xhttp.sh"),
+        .init(id: "vless-ws", name: "VLESS + WS + Cloudflare Tunnel", desc: "WS + enc · 固定/临时隧道可选",
+              transport: "TCP", group: .tcp, script: "vless-ws.sh"),
+        .init(id: "anytls", name: "AnyTLS", desc: "TLS 形态 · 只需一个 TCP 映射 · Surge",
+              transport: "TCP", group: .tcp, script: "anytls.sh"),
+    ]
+
+    static func `protocol`(id: String) -> ForgeProtocol {
+        all.first { $0.id == id } ?? all[4]
+    }
+
+    static func protocols(in group: ForgeProtocol.Group) -> [ForgeProtocol] {
+        all.filter { $0.group == group }
+    }
+}
+
+// MARK: - 各协议参数（字段与默认值逐项对齐站点表单）
+
+struct MasqueParams: Codable, Equatable {
+    var name = "MASQUE-01"
+    var username = "surge"
+    var publicPort = "443"
+    var internalPort = "443"
+    var serverHost = ""
+}
+
+struct TrustTunnelParams: Codable, Equatable {
+    var name = "TT-01"
+    var username = "surge"
+    var publicPort = "443"
+    var internalPort = "443"
+    var serverHost = ""
+}
+
+struct Hysteria2Params: Codable, Equatable {
+    var name = "HY2-01"
+    var mode = "single"            // single / hop
+    var publicPort = "443"
+    var internalPort = "443"
+    var publicRange = "20000-30000"
+    var internalRange = "20000-30000"
+    var serverHost = ""
+    var obfs = ""                  // "" 不开 / salamander
+}
+
+struct TuicParams: Codable, Equatable {
+    var name = "TUIC-01"
+    var serverHost = ""
+    var publicPort = "443"
+    var internalPort = "443"
+}
+
+struct VlessParams: Codable, Equatable {
+    var name = "VLESS-XHTTP"
+    var domain = ""
+    var internalPort = "10000"
+    var path = ""                  // 留空自动生成 /xhttp-<16 hex>
+    var uuid = ""                  // 留空自动生成
+}
+
+struct VlessWSParams: Codable, Equatable {
+    var name = "VLESS-WS"
+    var mode = "fixed"             // fixed / quick
+    var domain = ""
+    var internalPort = "10001"
+    var path = ""                  // 留空自动生成 /ws-<16 hex>
+    var uuid = ""
+}
+
+struct AnyTLSParams: Codable, Equatable {
+    var name = "ANYTLS-01"
+    var serverHost = ""
+    var publicPort = "443"
+    var internalPort = "443"
+}
+
+/// 部署参数全集，可 Codable 存本地当预设（每台服务器一份）。
+/// 注意：Tunnel token 不在这里——只在部署时临时输入，用完即弃。
+struct ForgeConfig: Codable, Equatable {
+    var selectedProtocol = "vless"
+    var masque = MasqueParams()
+    var trusttunnel = TrustTunnelParams()
+    var hysteria2 = Hysteria2Params()
+    var tuic = TuicParams()
+    var vless = VlessParams()
+    var vlessWS = VlessWSParams()
+    var anytls = AnyTLSParams()
+
+    /// 与站点一致：路径/UUID 留空时自动生成并回填表单。
+    mutating func fillGeneratedFields(for protocolID: String) {
+        switch protocolID {
+        case "vless":
+            if vless.path.trimmingCharacters(in: .whitespaces).isEmpty {
+                vless.path = "/xhttp-" + ForgeCommandBuilder.randomHex(bytes: 8)
+            }
+            if vless.uuid.trimmingCharacters(in: .whitespaces).isEmpty {
+                vless.uuid = UUID().uuidString.lowercased()
+            }
+        case "vless-ws":
+            if vlessWS.path.trimmingCharacters(in: .whitespaces).isEmpty {
+                vlessWS.path = "/ws-" + ForgeCommandBuilder.randomHex(bytes: 8)
+            }
+            if vlessWS.uuid.trimmingCharacters(in: .whitespaces).isEmpty {
+                vlessWS.uuid = UUID().uuidString.lowercased()
+            }
+        default:
+            break
+        }
+    }
+
+    /// 部署前校验，返回中文错误提示；nil 表示没问题。
+    /// token 是否已填由界面单独校验（token 不进 config）。
+    func validationError(for protocolID: String) -> String? {
+        func portOK(_ text: String) -> Bool {
+            guard let value = Int(text.trimmingCharacters(in: .whitespaces)) else { return false }
+            return (1...65535).contains(value)
+        }
+        func rangeOK(_ text: String) -> Bool {
+            let parts = text.split(separator: "-")
+            guard parts.count == 2,
+                  let lo = Int(parts[0]), let hi = Int(parts[1]) else { return false }
+            return (1...65535).contains(lo) && (1...65535).contains(hi) && lo <= hi
+        }
+        switch protocolID {
+        case "masque":
+            if !portOK(masque.publicPort) || !portOK(masque.internalPort) {
+                return "MASQUE 的公网/内部端口要在 1-65535 之间。"
+            }
+        case "trusttunnel":
+            if !portOK(trusttunnel.publicPort) || !portOK(trusttunnel.internalPort) {
+                return "TrustTunnel 的公网/内部端口要在 1-65535 之间。"
+            }
+        case "hysteria2":
+            if hysteria2.mode == "hop" {
+                if !rangeOK(hysteria2.publicRange) || !rangeOK(hysteria2.internalRange) {
+                    return "端口段格式如 20000-30000，起止都要在 1-65535 之间。"
+                }
+            } else if !portOK(hysteria2.publicPort) || !portOK(hysteria2.internalPort) {
+                return "Hysteria2 的公网/内部端口要在 1-65535 之间。"
+            }
+        case "tuic":
+            if !portOK(tuic.publicPort) || !portOK(tuic.internalPort) {
+                return "TUIC 的公网/内部端口要在 1-65535 之间。"
+            }
+        case "vless":
+            if vless.domain.trimmingCharacters(in: .whitespaces).isEmpty {
+                return "先填隧道域名（Cloudflare Zero Trust 里绑定的主机名）。"
+            }
+            if !portOK(vless.internalPort) {
+                return "Xray 内部端口要在 1-65535 之间，并与 Cloudflare ingress 端口一致。"
+            }
+        case "vless-ws":
+            if vlessWS.mode == "fixed",
+               vlessWS.domain.trimmingCharacters(in: .whitespaces).isEmpty {
+                return "固定隧道先填隧道域名，或改选临时隧道。"
+            }
+            if !portOK(vlessWS.internalPort) {
+                return "Xray 内部端口要在 1-65535 之间。"
+            }
+        case "anytls":
+            if !portOK(anytls.publicPort) || !portOK(anytls.internalPort) {
+                return "AnyTLS 的公网/内部端口要在 1-65535 之间。"
+            }
+        default:
+            return "未知协议。"
+        }
+        return nil
+    }
+}
+
+/// 预设的本地存取：每台服务器一份，各管各的（参考 ArgoSSH PresetStore）。
+/// 另按主机地址存一份兜底：服务器条目重建/ID 变化时预设不丢。
+enum ForgePresetStore {
+    private static func key(for serverID: UUID) -> String {
+        "forgePreset.v1.\(serverID.uuidString)"
+    }
+    private static func hostKey(for server: ServerProfile) -> String {
+        "forgePreset.v1.host.\(server.host):\(server.port)"
+    }
+
+    static func load(server: ServerProfile) -> ForgeConfig {
+        for k in [key(for: server.id), hostKey(for: server)] {
+            if let data = UserDefaults.standard.data(forKey: k),
+               let config = try? JSONDecoder().decode(ForgeConfig.self, from: data) {
+                return config
+            }
+        }
+        return ForgeConfig()
+    }
+
+    static func save(_ config: ForgeConfig, server: ServerProfile) {
+        guard let data = try? JSONEncoder().encode(config) else { return }
+        UserDefaults.standard.set(data, forKey: key(for: server.id))
+        UserDefaults.standard.set(data, forKey: hostKey(for: server))
+    }
+
+    static func delete(serverID: UUID) {
+        UserDefaults.standard.removeObject(forKey: key(for: serverID))
+    }
+}
