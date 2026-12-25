@@ -18,6 +18,13 @@
 **生成器：https://tunnel.weibreeze.com/**
 新手先看 [docs/guide.md](docs/guide.md) 详细教程。
 
+## ForgeSSH（iOS App）
+
+不想粘贴命令也可以用原生 iOS App **ForgeSSH**：SSH 连上服务器，选协议填参数，一键部署、查看节点、卸载，七个协议与生成器一致。固定隧道 Tunnel token 部署时弹窗输入，经加密通道送达，不进命令与日志。
+
+- 下载：[Releases](https://github.com/XWF8188/tunnel-forge/releases) 里的 `ForgeSSH-vX.Y.Z-unsigned.ipa`（未签名，需自备证书签名安装；最低系统 iOS 26）
+- 源码：[ios/](ios/)，构建 workflow 手动触发
+
 ## 快速开始
 
 打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2、TUIC 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、VLESS + WS + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
