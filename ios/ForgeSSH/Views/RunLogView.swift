@@ -222,14 +222,32 @@ enum NodeLineExtractor {
             guard isLink || isSurgeLine else { continue }
             // 链接行只取链接本身（去掉行首说明文字）
             var candidate = line
-            if isLink, let range = linkSchemes.compactMap({ line.range(of: $0) }).first {
+            if isLink, let scheme = linkSchemes.first(where: { line.contains($0) }),
+               let range = line.range(of: scheme) {
                 candidate = String(line[range.lowerBound...])
                     .split(separator: " ").first.map(String.init) ?? line
+                // 过滤空地址：scheme 后没有主机/凭据内容的候选不要
+                // （如单独一行的 tt://、hysteria2://、anytls://）
+                guard isUsableLink(candidate, scheme: scheme) else { continue }
             }
             if seen.insert(candidate).inserted {
                 result.append(candidate)
             }
         }
         return result
+    }
+
+    /// scheme 后须有实际内容：含字母数字，且带 @（凭据）、.（主机）
+    /// 或 ? 后有参数（如 tt://?AAEC... 深链）。
+    static func isUsableLink(_ candidate: String, scheme: String) -> Bool {
+        let rest = String(candidate.dropFirst(scheme.count))
+        guard rest.count >= 4, rest.contains(where: { $0.isLetter || $0.isNumber }) else {
+            return false
+        }
+        if rest.contains("@") || rest.contains(".") { return true }
+        if let q = rest.firstIndex(of: "?") {
+            return rest[rest.index(after: q)...].contains { $0.isLetter || $0.isNumber }
+        }
+        return false
     }
 }

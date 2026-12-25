@@ -17,8 +17,9 @@ struct DeployView: View {
     let server: ServerProfile
 
     @State private var config: ForgeConfig
-    @State private var tunnelToken = ""
     @State private var confirmDeploy = false
+    @State private var showTokenAlert = false
+    @State private var pendingToken = ""
     @State private var confirmUninstallAll = false
     @State private var confirmUninstallCurrent = false
     @State private var runRequest: RunRequest?
@@ -44,7 +45,6 @@ struct DeployView: View {
                 serverCard
                 protocolCard
                 formCard
-                if needsToken { tokenCard }
                 previewCard
                 actionCard
                 if let errorMessage {
@@ -67,10 +67,34 @@ struct DeployView: View {
             RunLogView(server: server, request: request)
         }
         .confirmationDialog("确定要一键部署吗？", isPresented: $confirmDeploy, titleVisibility: .visible) {
-            Button("部署 \(proto.name)") { startDeploy() }
+            Button("部署 \(proto.name)") {
+                if needsToken {
+                    pendingToken = ""
+                    showTokenAlert = true
+                } else {
+                    startDeploy(token: nil)
+                }
+            }
             Button("取消", role: .cancel) {}
         } message: {
             Text("服务器：\(server.displayName)（\(server.username)@\(server.host):\(server.port)）\n协议：\(proto.name)\n将 SSH 登录这台服务器执行预览里的安装命令。端口被占用或已有实例时脚本会停下报错，不会擅自换端口。")
+        }
+        .alert("输入 Cloudflare Tunnel token", isPresented: $showTokenAlert) {
+            SecureField("粘贴 Tunnel token", text: $pendingToken)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("开始部署") {
+                let token = pendingToken.trimmingCharacters(in: .whitespaces)
+                pendingToken = ""
+                if token.isEmpty {
+                    errorMessage = "固定隧道需要 Cloudflare Tunnel token，未输入，已取消部署。"
+                } else {
+                    startDeploy(token: token)
+                }
+            }
+            Button("取消", role: .cancel) { pendingToken = "" }
+        } message: {
+            Text("在 Cloudflare Zero Trust 后台建 Tunnel 时复制的那串。只在本次部署时通过加密通道送到服务器，不进命令、不进日志、不保存。")
         }
         .confirmationDialog("卸载当前协议？", isPresented: $confirmUninstallCurrent, titleVisibility: .visible) {
             Button("卸载 \(proto.name)", role: .destructive) {
@@ -189,22 +213,10 @@ struct DeployView: View {
         }
     }
 
-    private var tokenCard: some View {
-        GlassCard(
-            title: "Cloudflare Tunnel token",
-            footer: "在 Cloudflare Zero Trust 后台建 Tunnel 时复制的那串。只在本次部署时通过加密通道送到服务器，不进命令、不进日志、不保存。"
-        ) {
-            SecureField("粘贴 Tunnel token", text: $tunnelToken)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .glassField()
-        }
-    }
-
     private var previewCard: some View {
         GlassCard(
             title: "命令预览",
-            footer: "与 tunnel-forge 站点生成器生成的一行命令一致。命令里没有密码和 token：密码服务器自动生成，Tunnel token 运行时隐藏送达。"
+            footer: "与 tunnel-forge 站点生成器生成的一行命令一致。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。"
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -235,8 +247,6 @@ struct DeployView: View {
                 Button {
                     if let problem = config.validationError(for: config.selectedProtocol) {
                         errorMessage = problem
-                    } else if needsToken && tunnelToken.trimmingCharacters(in: .whitespaces).isEmpty {
-                        errorMessage = "固定隧道需要 Cloudflare Tunnel token，先在上面粘贴。"
                     } else {
                         errorMessage = nil
                         confirmDeploy = true
@@ -292,13 +302,12 @@ struct DeployView: View {
         }
     }
 
-    private func startDeploy() {
+    private func startDeploy(token: String?) {
         runRequest = RunRequest(
             title: "部署 \(proto.name)",
             command: previewCommand,
-            secretToken: needsToken ? tunnelToken.trimmingCharacters(in: .whitespaces) : nil
+            secretToken: token
         )
-        tunnelToken = ""
     }
 
     // MARK: - 表单字段（与站点表单一一对应）
@@ -312,6 +321,27 @@ struct DeployView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .glassField()
+            if let hint {
+                Text(hint).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// 带「生成」置换按钮的字段（样式与 ArgoSSH 的 UUID 生成一致）：
+    /// 点一下随机生成新值填入，字段为空时同样生成。
+    private func regeneratingField(_ label: String, text: Binding<String>, hint: String? = nil,
+                                   regenerate: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline)
+            HStack(spacing: 10) {
+                TextField(label, text: text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.system(.body, design: .monospaced))
+                    .glassField()
+                Button("生成") { regenerate() }
+                    .buttonStyle(.glass)
+            }
             if let hint {
                 Text(hint).font(.footnote).foregroundStyle(.secondary)
             }
@@ -406,10 +436,14 @@ struct DeployView: View {
                   hint: "先在 Cloudflare Zero Trust 建 Tunnel 并绑定这个主机名，ingress 指向 http://127.0.0.1:内部端口。")
             field("Xray 内部端口", text: $config.vless.internalPort,
                   hint: "只监听 127.0.0.1，选没被占用的；须与 Cloudflare ingress 端口一致。NAT 机器不用做端口映射。", keyboard: .numberPad)
-            field("XHTTP 路径（留空自动生成）", text: $config.vless.path,
-                  hint: "生成后会显示在命令里，客户端配置自动带上。")
-            field("UUID（留空自动生成）", text: $config.vless.uuid,
-                  hint: "启用 VLESS Encryption（enc）；Tunnel token 不在这里填，运行时隐藏输入。")
+            regeneratingField("XHTTP 路径（留空自动生成）", text: $config.vless.path,
+                  hint: "生成后会显示在命令里，客户端配置自动带上。") {
+                config.vless.path = "/xhttp-" + ForgeCommandBuilder.randomHex(bytes: 8)
+            }
+            regeneratingField("UUID（留空自动生成）", text: $config.vless.uuid,
+                  hint: "启用 VLESS Encryption（enc）；Tunnel token 部署时弹窗输入。") {
+                config.vless.uuid = UUID().uuidString.lowercased()
+            }
         }
     }
 
@@ -433,10 +467,14 @@ struct DeployView: View {
             }
             field("Xray 内部端口", text: $config.vlessWS.internalPort,
                   hint: "只监听 127.0.0.1，可自定义；固定模式须与 ingress 端口一致，临时模式随意。", keyboard: .numberPad)
-            field("WS 路径（留空自动生成）", text: $config.vlessWS.path,
-                  hint: "生成后显示在命令里，客户端配置自动带上。")
-            field("UUID（留空自动生成）", text: $config.vlessWS.uuid,
-                  hint: "启用 VLESS Encryption（enc）；Tunnel token 不在这里填，运行时隐藏输入。")
+            regeneratingField("WS 路径（留空自动生成）", text: $config.vlessWS.path,
+                  hint: "生成后显示在命令里，客户端配置自动带上。") {
+                config.vlessWS.path = "/ws-" + ForgeCommandBuilder.randomHex(bytes: 8)
+            }
+            regeneratingField("UUID（留空自动生成）", text: $config.vlessWS.uuid,
+                  hint: "启用 VLESS Encryption（enc）；Tunnel token 部署时弹窗输入。") {
+                config.vlessWS.uuid = UUID().uuidString.lowercased()
+            }
         }
     }
 
