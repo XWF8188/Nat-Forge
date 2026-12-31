@@ -15,6 +15,11 @@ struct RunRequest: Identifiable {
 /// 预览命令 → 二次确认 → SSH 执行。附带查看节点与卸载入口。
 struct DeployView: View {
     let server: ServerProfile
+    /// 与服务器列表共用标签栏滚动传感器：部署页上滑下滑滚动都缩长条、点长条展开
+    var scrollSensor: TabBarScrollSensor
+    @AppStorage("appLanguage") private var language: AppLanguage = .zhHans
+    @State private var loadedServerID: UUID?
+    @State private var confirmResetParams = false
 
     @State private var config: ForgeConfig
     @State private var confirmDeploy = false
@@ -26,8 +31,9 @@ struct DeployView: View {
     @State private var copiedPreview = false
     @State private var errorMessage: String?
 
-    init(server: ServerProfile) {
+    init(server: ServerProfile, scrollSensor: TabBarScrollSensor) {
         self.server = server
+        self.scrollSensor = scrollSensor
         var loaded = ForgePresetStore.load(server: server)
         loaded.fillGeneratedFields(for: loaded.selectedProtocol)
         _config = State(initialValue: loaded)
@@ -41,8 +47,9 @@ struct DeployView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: GlassTheme.cardSpacing) {
+            LazyVStack(spacing: GlassTheme.cardSpacing) {
                 serverCard
+                statusCard
                 protocolCard
                 formCard
                 previewCard
@@ -57,14 +64,44 @@ struct DeployView: View {
             .padding(.horizontal, GlassTheme.pagePadding)
             .padding(.vertical, GlassTheme.cardSpacing)
         }
+        .tabBarScrollSensor(scrollSensor)
         .glassPage()
         .navigationTitle(server.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: config) { _, newValue in
+            // 页面状态还没按本台服务器载入时不保存，防止复用的旧状态串写到新服务器
+            guard loadedServerID == server.id else { return }
             ForgePresetStore.save(newValue, server: server)
         }
-        .sheet(item: $runRequest) { request in
-            RunLogView(server: server, request: request)
+        .onDisappear {
+            scrollSensor.reset(expanded: scrollSensor.expanded)
+            guard loadedServerID == server.id else { return }
+            ForgePresetStore.save(config, server: server)
+        }
+        .onAppear {
+            scrollSensor.reset(expanded: scrollSensor.expanded)
+            // 每次进入都按本台服务器重新载入预设，绝不沿用上一台的页面状态
+            var loaded = ForgePresetStore.load(server: server)
+            loaded.fillGeneratedFields(for: loaded.selectedProtocol)
+            config = loaded
+            loadedServerID = server.id
+        }
+        .fullScreenCover(item: $runRequest) { request in
+            RunLogView(server: server, title: request.title,
+                       command: request.command, secretToken: request.secretToken)
+        }
+        .confirmationDialog(L10n.t("deploy.resetTitle", language),
+                            isPresented: $confirmResetParams, titleVisibility: .visible) {
+            Button(L10n.t("deploy.resetButton", language), role: .destructive) {
+                var fresh = ForgeConfig()
+                fresh.fillGeneratedFields(for: fresh.selectedProtocol)
+                config = fresh
+                errorMessage = nil
+                copiedPreview = false
+            }
+            Button(L10n.t("deploy.cancel", language), role: .cancel) {}
+        } message: {
+            Text(L10n.t("deploy.resetMessage", language))
         }
         .confirmationDialog("确定要一键部署吗？", isPresented: $confirmDeploy, titleVisibility: .visible) {
             Button("部署 \(proto.name)") {
@@ -123,14 +160,67 @@ struct DeployView: View {
     // MARK: - 卡片
 
     private var serverCard: some View {
-        GlassCard(title: "服务器") {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: "\(server.username)@\(server.host):\(server.port)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                GlassDivider()
-                ServerStatusSection(server: server)
+        GlassCard {
+            VStack(spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(L10n.t("deploy.serverAddress", language))
+                            .font(.headline)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 8)
+                        Text("\(server.username)@\(server.host):" + String(server.port))
+                            .foregroundStyle(GlassTheme.readableSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .minimumScaleFactor(0.75)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("deploy.serverAddress", language))
+                            .font(.headline)
+                        Text("\(server.username)@\(server.host):" + String(server.port))
+                            .foregroundStyle(GlassTheme.readableSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .minimumScaleFactor(0.75)
+                    }
+                }
+                AdaptiveButtonPair(spacing: 8) {
+                    NavigationLink {
+                        AIChatView(preselectedServer: server, collapsesTabBar: true)
+                    } label: {
+                        Label(L10n.t("deploy.askAI", language), systemImage: "sparkles")
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .foregroundStyle(GlassTheme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.glass)
+                    .tint(GlassTheme.accent)
+                } second: {
+                    NavigationLink {
+                        TerminalView(fixedServer: server)
+                    } label: {
+                        Label(L10n.t("deploy.terminal", language), systemImage: "terminal")
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .foregroundStyle(GlassTheme.accent)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.glass)
+                    .tint(GlassTheme.accent)
+                }
             }
+        }
+    }
+
+    private var statusCard: some View {
+        GlassCard(title: L10n.t("deploy.serverStatus", language)) {
+            ServerStatusSection(server: server, detailed: true)
         }
     }
 
@@ -294,6 +384,14 @@ struct DeployView: View {
                     .buttonStyle(.glass)
                     .foregroundStyle(.red)
                 }
+                Button(role: .destructive) {
+                    confirmResetParams = true
+                } label: {
+                    Label(L10n.t("deploy.resetButton", language), systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
                 Text("查看节点会打印这台机器已装协议的客户端配置（含密码，只存在服务器本机，别外发）。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)

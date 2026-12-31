@@ -214,33 +214,91 @@ struct ForgeConfig: Codable, Equatable {
     }
 }
 
-/// 预设的本地存取：每台服务器一份，各管各的（参考 ArgoSSH PresetStore）。
-/// 另按主机地址存一份兜底：服务器条目重建/ID 变化时预设不丢。
+/// 预设的本地存取：每台服务器一份，各管各的（机制照 ArgoSSH PresetStore）。
+/// 另按「用户名@主机:端口」存一份兜底：服务器条目重建/ID 变化时预设不丢。
+/// 旧版键 forgePreset.v1.* / forgePreset.v1.host.* 只读迁移，save/delete 时清掉，
+/// 保证 v0.1.3 已存预设升级后不丢、清空后旧预设不复活。
 enum ForgePresetStore {
     private static func key(for serverID: UUID) -> String {
+        "forgePreset.v2.\(serverID.uuidString)"
+    }
+    private static func legacyKey(for serverID: UUID) -> String {
         "forgePreset.v1.\(serverID.uuidString)"
     }
     private static func hostKey(for server: ServerProfile) -> String {
+        "forgePreset.v2.host.\(escaped(server.username))@\(escaped(server.host.lowercased())):\(server.port)"
+    }
+    private static func legacyHostKey(for server: ServerProfile) -> String {
         "forgePreset.v1.host.\(server.host):\(server.port)"
+    }
+    private static func escaped(_ text: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._")
+        return text.trimmingCharacters(in: .whitespaces)
+            .addingPercentEncoding(withAllowedCharacters: allowed) ?? text
+    }
+
+    /// 读一份预设：键不存在/损坏返回 nil，与「存了空配置」严格区分——
+    /// 空配置是用户明确清空的墓碑，读到就返回空，绝不回退旧兜底复活。
+    private static func storedConfig(forKey key: String) -> ForgeConfig? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(ForgeConfig.self, from: data)
     }
 
     static func load(server: ServerProfile) -> ForgeConfig {
-        for k in [key(for: server.id), hostKey(for: server)] {
-            if let data = UserDefaults.standard.data(forKey: k),
-               let config = try? JSONDecoder().decode(ForgeConfig.self, from: data) {
-                return config
-            }
+        // ID 份存在就以它为准，哪怕是空配置（用户已清空），不回退兜底
+        if let config = storedConfig(forKey: key(for: server.id)) {
+            return config
+        }
+        if let config = storedConfig(forKey: hostKey(for: server)) {
+            return config
+        }
+        // 旧版（v0.1.3）键只读迁移兼容
+        if let config = storedConfig(forKey: legacyKey(for: server.id)) {
+            return config
+        }
+        if let config = storedConfig(forKey: legacyHostKey(for: server)) {
+            return config
         }
         return ForgeConfig()
     }
 
     static func save(_ config: ForgeConfig, server: ServerProfile) {
         guard let data = try? JSONEncoder().encode(config) else { return }
+        // 空配置也写（墓碑），防清空后旧兜底把预设带回来
         UserDefaults.standard.set(data, forKey: key(for: server.id))
         UserDefaults.standard.set(data, forKey: hostKey(for: server))
+        UserDefaults.standard.removeObject(forKey: legacyKey(for: server.id))
+        UserDefaults.standard.removeObject(forKey: legacyHostKey(for: server))
     }
 
     static func delete(serverID: UUID) {
         UserDefaults.standard.removeObject(forKey: key(for: serverID))
+        UserDefaults.standard.removeObject(forKey: legacyKey(for: serverID))
+    }
+
+    /// 删服务器时连主机兜底预设一起删（新旧键都删）。
+    static func delete(server: ServerProfile) {
+        delete(serverID: server.id)
+        UserDefaults.standard.removeObject(forKey: hostKey(for: server))
+        UserDefaults.standard.removeObject(forKey: legacyHostKey(for: server))
+    }
+
+    /// 全部部署预设里已知的真实凭据（两 VLESS 的 uuid），供出站脱敏精确打码：
+    /// 扫所有 forgePreset* 键，不只当前服务器那份。Tunnel token 从不存预设。
+    /// 只在本机内存里传给脱敏器，绝不进模型上下文/日志。
+    static func allKnownSecrets(defaults: UserDefaults = .standard) -> [String] {
+        var secrets: Set<String> = []
+        for (key, value) in defaults.dictionaryRepresentation()
+        where key.hasPrefix("forgePreset") {
+            guard let data = value as? Data,
+                  let config = try? JSONDecoder().decode(ForgeConfig.self, from: data)
+            else { continue }
+            for secret in [config.vless.uuid, config.vlessWS.uuid] {
+                let trimmed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { secrets.insert(trimmed) }
+            }
+        }
+        return secrets.sorted()
     }
 }

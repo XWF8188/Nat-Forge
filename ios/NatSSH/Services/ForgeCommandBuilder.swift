@@ -143,3 +143,52 @@ enum ForgeCommandBuilder {
         (0..<bytes).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
     }
 }
+
+/// 节点配置行提取：从部署/查看节点日志里捞客户端链接。
+/// 空地址（scheme 后无内容，如 tt://、hysteria2://）必须过滤——
+/// 脚本在地址未生成时可能打印空行，复制出去是废链接。
+enum NodeLineExtractor {
+    private static let schemes = [
+        "tt", "vless", "hysteria2", "hy2", "tuic", "anytls",
+    ]
+
+    static func extract(from text: String) -> [String] {
+        var found: [String] = []
+        var seen = Set<String>()
+        let schemePattern = schemes.map { NSRegularExpression.escapedPattern(for: $0) }
+            .joined(separator: "|")
+        let pattern = "(?:\(schemePattern))://[^\\s\"'<>{}|]+"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        for match in regex.matches(in: text, range: range) {
+            guard let matchRange = Range(match.range, in: text) else { continue }
+            var link = String(text[matchRange])
+            while let last = link.last, "，。；、,.);".contains(last) {
+                link.removeLast()
+            }
+            while link.hasSuffix("]"),
+                  link.filter({ $0 == "]" }).count > link.filter({ $0 == "[" }).count {
+                link.removeLast()
+            }
+            // 空地址过滤：scheme:// 后只剩 ? 或 # 的是废链接
+            guard let schemeEnd = link.range(of: "://") else { continue }
+            let rest = link[schemeEnd.upperBound...]
+            guard rest.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
+            if seen.insert(link).inserted {
+                found.append(link)
+            }
+        }
+        return found
+    }
+
+    /// 给链接生成注释：协议 · 节点名（# 后部分）。
+    static func annotate(_ link: String) -> String {
+        let scheme = link.components(separatedBy: "://").first ?? ""
+        let name = link.components(separatedBy: "#").dropFirst().joined(separator: "#")
+            .removingPercentEncoding ?? ""
+        return name.isEmpty ? scheme : "\(scheme) · \(name)"
+    }
+}
+
+/// RunLogView 沿用 Argo 的 LinkExtractor 名字，实现为 Nat 节点行提取。
+typealias LinkExtractor = NodeLineExtractor

@@ -50,12 +50,12 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/NatSSH.xcarchive/Products/Applications/*.app Payload/
-          zip -r NatSSH-v0.1.3-unsigned.ipa Payload
-          ls -lh NatSSH-v0.1.3-unsigned.ipa
+          zip -r NatSSH-v1.0.0-unsigned.ipa Payload
+          ls -lh NatSSH-v1.0.0-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NatSSH-v0.1.3-unsigned-ipa
-          path: ios/NatSSH-v0.1.3-unsigned.ipa
+          name: NatSSH-v1.0.0-unsigned-ipa
+          path: ios/NatSSH-v1.0.0-unsigned.ipa
           retention-days: 30

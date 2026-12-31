@@ -1,33 +1,67 @@
 import Foundation
 
-/// 一台 VPS 的 SSH 连接信息。密码不放在这里，单独存 Keychain（见 KeychainStore）。
-struct ServerProfile: Identifiable, Codable, Equatable, Hashable {
+/// SSH 登录优先顺序：密码与私钥可同时保存，第一种被拒绝后自动回退第二种。
+enum SSHAuthPriority: String, Codable, CaseIterable, Equatable, Hashable {
+    case privateKeyFirst
+    case passwordFirst
+}
+
+/// 一台 VPS 的 SSH 连接信息。密码/私钥/私钥口令不放在这里，单独存 Keychain（见 KeychainStore）。
+struct ServerProfile: Identifiable, Equatable, Hashable {
     var id: UUID = UUID()
     var name: String = ""
     var host: String = ""
     var port: Int = 22
     var username: String = "root"
+    var authPriority: SSHAuthPriority = .privateKeyFirst
 
     var displayName: String {
         name.trimmingCharacters(in: .whitespaces).isEmpty ? host : name
     }
 
-    /// 表单校验，返回中文错误提示；nil 表示没问题。
+    /// 表单校验，返回当前语言的错误提示；nil 表示没问题。
     var validationError: String? {
         if host.trimmingCharacters(in: .whitespaces).isEmpty {
-            return "主机不能为空，填 VPS 的 IP 或域名。"
+            return L10n.c("deploy.hostEmpty")
         }
         if username.trimmingCharacters(in: .whitespaces).isEmpty {
-            return "用户名不能为空，一般是 root。"
+            return L10n.c("deploy.usernameEmpty")
         }
         if !(1...65535).contains(port) {
-            return "SSH 端口要在 1-65535 之间。"
+            return L10n.c("deploy.portRange")
         }
         return nil
     }
 }
 
-/// 服务器列表的本地存储：UserDefaults 里存 Codable JSON，不含密码。
+extension ServerProfile: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, host, port, username, authPriority
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        host = try container.decode(String.self, forKey: .host)
+        port = try container.decode(Int.self, forKey: .port)
+        username = try container.decode(String.self, forKey: .username)
+        // 旧版 JSON 没有 authPriority：默认私钥优先（旧数据只有密码时顺序不影响结果）
+        authPriority = try container.decodeIfPresent(SSHAuthPriority.self, forKey: .authPriority) ?? .privateKeyFirst
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(host, forKey: .host)
+        try container.encode(port, forKey: .port)
+        try container.encode(username, forKey: .username)
+        try container.encode(authPriority, forKey: .authPriority)
+    }
+}
+
+/// 服务器列表的本地存储：UserDefaults 里存 Codable JSON，不含密码/私钥/口令。
 @MainActor
 final class ServerStore: ObservableObject {
     @Published private(set) var servers: [ServerProfile] = []
@@ -45,8 +79,32 @@ final class ServerStore: ObservableObject {
 
     func update(_ server: ServerProfile) {
         guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
+        let old = servers[index]
         servers[index] = server
+        // 地址/账号变了 = 换了一台逻辑服务器：旧预设不能带到新地址，
+        // 旧主机指纹也不能留着让新地址冒充已信任（或反过来误报指纹变更）。
+        // 只改名称/登录优先顺序不动这两样。
+        let addressChanged = Self.normalizedHost(old.host) != Self.normalizedHost(server.host)
+            || old.port != server.port
+        let identityChanged = addressChanged
+            || old.username.trimmingCharacters(in: .whitespaces)
+                != server.username.trimmingCharacters(in: .whitespaces)
+        if identityChanged {
+            ForgePresetStore.delete(server: old)
+        }
+        if addressChanged, !servers.contains(where: {
+            $0.id != server.id
+                && Self.normalizedHost($0.host) == Self.normalizedHost(old.host)
+                && $0.port == old.port
+        }) {
+            // 还有别的条目指向旧地址时指纹归它继续用，不误删
+            HostKeyStore.forget(host: old.host, port: old.port)
+        }
         save()
+    }
+
+    private static func normalizedHost(_ host: String) -> String {
+        host.trimmingCharacters(in: .whitespaces).lowercased()
     }
 
     /// 主页排序：把服务器上移/下移一位并持久化
@@ -59,15 +117,31 @@ final class ServerStore: ObservableObject {
     }
 
     func delete(_ server: ServerProfile) {
+        // 以已存条目为准清理：编辑页草稿的地址可能已改未存，
+        // 按草稿删会漏掉旧地址的预设/指纹
+        let stored = servers.first { $0.id == server.id } ?? server
         servers.removeAll { $0.id == server.id }
-        KeychainStore.deletePassword(for: server.id)
-        HostKeyStore.forget(host: server.host, port: server.port)
+        KeychainStore.deleteSSHCredentials(for: server.id)
+        SSHPrivateKeyParser.clearCache()
+        ForgePresetStore.delete(server: stored)
+        // 同主机:端口还有别的条目时指纹继续归它用；删光了才忘，
+        // 免得同地址重加时把旧指纹当已信任直接放行
+        if !servers.contains(where: {
+            Self.normalizedHost($0.host) == Self.normalizedHost(stored.host)
+                && $0.port == stored.port
+        }) {
+            HostKeyStore.forget(host: stored.host, port: stored.port)
+        }
         save()
     }
+
+    /// 备份恢复后热刷新：重读 defaults，键不存在即清空（不保留旧列表）。
+    func reloadFromDefaults() { load() }
 
     private func load() {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
               let decoded = try? JSONDecoder().decode([ServerProfile].self, from: data) else {
+            servers = []
             return
         }
         servers = decoded

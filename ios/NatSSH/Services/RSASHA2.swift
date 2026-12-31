@@ -117,6 +117,16 @@ struct RSASHA256PublicKey: NIOSSHPublicKeyProtocol {
         self.key = key
     }
 
+    /// 私钥登录（rsa-sha2-256 用户认证）复用同一公钥类型，避免重复注册同一 prefix。
+    init(exponentBytes: [UInt8], modulusBytes: [UInt8]) {
+        self.key = RSASHA2Core.KeyMaterial(
+            exponent: BigUInt(Data(exponentBytes)),
+            modulus: BigUInt(Data(modulusBytes)),
+            exponentBytes: exponentBytes,
+            modulusBytes: modulusBytes
+        )
+    }
+
     var rawRepresentation: Data {
         RSASHA2Core.rawRepresentation(key)
     }

@@ -22,6 +22,8 @@
 
 不想粘贴命令也可以用原生 iOS App **NatSSH**：SSH 连上服务器，选协议填参数，一键部署、查看节点、卸载，七个协议与生成器一致。固定隧道 Tunnel token 部署时弹窗输入，经加密通道送达，不进命令与日志。
 
+NatSSH v1.0.0 起与 ArgoSSH 同一套完整形态（协议为 Nat-Forge 七协议）：Liquid Glass 渐变玻璃 UI（日间/夜间/跟随系统、玻璃强度可调）、服务器状态监控（CPU/内存/硬盘阈值变色）、密码+私钥双套登录、真终端、AI 聊天（多服务商、流式、工具调用确认分档、Plan 模式）、人格与规则文件、记忆库、技能与远程 MCP、加密备份与恢复（逐项勾选、删除保护）、面容解锁、8 种语言。AI 的 Key 只存 Keychain，出站内容脱敏，SSH 密码与节点配置不进模型上下文。
+
 - 下载：[Releases](https://github.com/XWF8188/Nat-Forge/releases) 里的 `NatSSH-vX.Y.Z-unsigned.ipa`（未签名，需自备证书签名安装；最低系统 iOS 26）
 - 源码：[ios/](ios/)，构建 workflow 手动触发
 
