@@ -1,10 +1,18 @@
 import XCTest
 @testable import NatSSH
 
-/// 命令生成对照测试：期望值逐字来自站点生成器 site/index.html 的
-/// buildCommand/render 逻辑（同一组输入在站点生成的命令）。
+/// 命令生成对照测试：env 参数逐字对照站点生成器 buildCommand/render；
+/// 执行形态为 App 独有（下载临时文件再 sh，防 curl 23 噪音），
+/// 与站点管道形态的差异只在外壳，env 逐字相同。
 final class ForgeCommandBuilderTests: XCTestCase {
     private let raw = "https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/"
+
+    /// 临时文件执行外壳 + env 段拼期望命令。
+    private func cmd(_ script: String, _ env: String) -> String {
+        "f=$(mktemp /tmp/natforge.XXXXXX) || exit 1; "
+        + "(curl -fsSL \(raw)\(script) -o \"$f\" || wget -qO \"$f\" \(raw)\(script)); rc=$?; "
+        + "if [ $rc -eq 0 ]; then env \(env) sh \"$f\"; rc=$?; fi; rm -f \"$f\"; exit $rc"
+    }
 
     func testVlessXHTTP() {
         var config = ForgeConfig()
@@ -15,9 +23,7 @@ final class ForgeCommandBuilderTests: XCTestCase {
         config.vless.uuid = "11111111-2222-4333-8444-555555555555"
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "vless", config: config),
-            "(curl -fsSL \(raw)vless-xhttp.sh || wget -qO- \(raw)vless-xhttp.sh)" +
-            " | env NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT='10000'" +
-            " XHTTP_PATH='/xhttp-abc123' CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
+            cmd("vless-xhttp.sh", "NODE_NAME='NL-01' TUNNEL_DOMAIN='node.example.com' INTERNAL_PORT='10000' XHTTP_PATH='/xhttp-abc123' CLIENT_UUID='11111111-2222-4333-8444-555555555555'")
         )
     }
 
@@ -28,10 +34,7 @@ final class ForgeCommandBuilderTests: XCTestCase {
         config.vlessWS.uuid = "11111111-2222-4333-8444-555555555555"
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "vless-ws", config: config),
-            "(curl -fsSL \(raw)vless-ws.sh || wget -qO- \(raw)vless-ws.sh)" +
-            " | env NODE_NAME='VLESS-WS' TUNNEL_MODE='fixed' TUNNEL_DOMAIN='ws.example.com'" +
-            " INTERNAL_PORT='10001' WS_PATH='/ws-abc123'" +
-            " CLIENT_UUID='11111111-2222-4333-8444-555555555555' sh"
+            cmd("vless-ws.sh", "NODE_NAME='VLESS-WS' TUNNEL_MODE='fixed' TUNNEL_DOMAIN='ws.example.com' INTERNAL_PORT='10001' WS_PATH='/ws-abc123' CLIENT_UUID='11111111-2222-4333-8444-555555555555'")
         )
     }
 
@@ -49,9 +52,7 @@ final class ForgeCommandBuilderTests: XCTestCase {
         let config = ForgeConfig()
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "masque", config: config),
-            "(curl -fsSL \(raw)masque.sh || wget -qO- \(raw)masque.sh)" +
-            " | env NODE_NAME='MASQUE-01' MASQUE_USERNAME='surge'" +
-            " PUBLIC_PORT='443' INTERNAL_PORT='443' sh"
+            cmd("masque.sh", "NODE_NAME='MASQUE-01' MASQUE_USERNAME='surge' PUBLIC_PORT='443' INTERNAL_PORT='443'")
         )
     }
 
@@ -62,9 +63,7 @@ final class ForgeCommandBuilderTests: XCTestCase {
         config.trusttunnel.serverHost = "203.0.113.10"
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "trusttunnel", config: config),
-            "(curl -fsSL \(raw)trusttunnel.sh || wget -qO- \(raw)trusttunnel.sh)" +
-            " | env NODE_NAME='TT-01' USERNAME='surge' PUBLIC_PORT='8443'" +
-            " INTERNAL_PORT='443' SERVER_HOST='203.0.113.10' sh"
+            cmd("trusttunnel.sh", "NODE_NAME='TT-01' USERNAME='surge' PUBLIC_PORT='8443' INTERNAL_PORT='443' SERVER_HOST='203.0.113.10'")
         )
     }
 
@@ -72,16 +71,13 @@ final class ForgeCommandBuilderTests: XCTestCase {
         var config = ForgeConfig()
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "hysteria2", config: config),
-            "(curl -fsSL \(raw)hysteria2.sh || wget -qO- \(raw)hysteria2.sh)" +
-            " | env NODE_NAME='HY2-01' PUBLIC_PORT='443' INTERNAL_PORT='443' sh"
+            cmd("hysteria2.sh", "NODE_NAME='HY2-01' PUBLIC_PORT='443' INTERNAL_PORT='443'")
         )
         config.hysteria2.mode = "hop"
         config.hysteria2.obfs = "salamander"
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "hysteria2", config: config),
-            "(curl -fsSL \(raw)hysteria2.sh || wget -qO- \(raw)hysteria2.sh)" +
-            " | env NODE_NAME='HY2-01' PORT_HOPPING='1' PUBLIC_PORT_RANGE='20000-30000'" +
-            " INTERNAL_PORT_RANGE='20000-30000' HOP_INTERVAL='30' OBFS='salamander' sh"
+            cmd("hysteria2.sh", "NODE_NAME='HY2-01' PORT_HOPPING='1' PUBLIC_PORT_RANGE='20000-30000' INTERNAL_PORT_RANGE='20000-30000' HOP_INTERVAL='30' OBFS='salamander'")
         )
     }
 
@@ -91,8 +87,7 @@ final class ForgeCommandBuilderTests: XCTestCase {
         config.tuic.internalPort = "443"
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "tuic", config: config),
-            "(curl -fsSL \(raw)tuic.sh || wget -qO- \(raw)tuic.sh)" +
-            " | env NODE_NAME='TUIC-01' PUBLIC_PORT='8443' INTERNAL_PORT='443' sh"
+            cmd("tuic.sh", "NODE_NAME='TUIC-01' PUBLIC_PORT='8443' INTERNAL_PORT='443'")
         )
     }
 
@@ -100,25 +95,23 @@ final class ForgeCommandBuilderTests: XCTestCase {
         let config = ForgeConfig()
         XCTAssertEqual(
             ForgeCommandBuilder.deployCommand(protocolID: "anytls", config: config),
-            "(curl -fsSL \(raw)anytls.sh || wget -qO- \(raw)anytls.sh)" +
-            " | env NODE_NAME='ANYTLS-01' PUBLIC_PORT='443' INTERNAL_PORT='443' sh"
+            cmd("anytls.sh", "NODE_NAME='ANYTLS-01' PUBLIC_PORT='443' INTERNAL_PORT='443'")
         )
     }
 
     func testInfoAndUninstall() {
         XCTAssertEqual(
             ForgeCommandBuilder.infoCommand(code: "all"),
-            "(curl -fsSL \(raw)info.sh || wget -qO- \(raw)info.sh) | env CODE='all' sh"
+            cmd("info.sh", "CODE='all'")
         )
         XCTAssertEqual(
             ForgeCommandBuilder.infoCommand(code: "masque"),
-            "(curl -fsSL \(raw)info.sh || wget -qO- \(raw)info.sh) | env CODE='masque' sh"
+            cmd("info.sh", "CODE='masque'")
         )
         // App 已做二次确认，卸载带 FORCE=1 跳过脚本终端确认
         XCTAssertEqual(
             ForgeCommandBuilder.uninstallCommand(protocolID: "tuic"),
-            "(curl -fsSL \(raw)uninstall.sh || wget -qO- \(raw)uninstall.sh)" +
-            " | env PROTOCOL='tuic' FORCE='1' sh"
+            cmd("uninstall.sh", "PROTOCOL='tuic' FORCE='1'")
         )
     }
 

@@ -12,15 +12,20 @@ enum ForgeCommandBuilder {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// 与站点 buildCommand 一致：空值跳过，curl 失败 wget 兜底。
-    /// env 用有序键值对，顺序与站点 render() 里对象字面量顺序相同。
+    /// env 拼接与站点 buildCommand 一致（空值跳过、顺序相同），
+    /// 但执行形态改为先下载到临时文件再 sh 执行：旧管道形态在脚本
+    /// 提前 die（如 ALREADY_EXISTS）时会因管道关闭报 curl (23) 噪音，
+    /// 且 wget 兜底会重复下载。与站点生成器命令的差异仅此执行形态，
+    /// env 参数逐字相同；临时文件用后删除，退出码透传脚本本身。
     static func buildCommand(script: String, env: [(String, String)]) -> String {
         let parts = env
             .filter { !$0.1.isEmpty }
             .map { "\($0.0)=\(shellQuoted($0.1))" }
         let url = rawBase + script
-        let tail = parts.isEmpty ? "sh" : "env " + parts.joined(separator: " ") + " sh"
-        return "(curl -fsSL \(url) || wget -qO- \(url)) | \(tail)"
+        let run = parts.isEmpty ? "sh \"$f\"" : "env " + parts.joined(separator: " ") + " sh \"$f\""
+        return "f=$(mktemp /tmp/natforge.XXXXXX) || exit 1; "
+            + "(curl -fsSL \(url) -o \"$f\" || wget -qO \"$f\" \(url)); rc=$?; "
+            + "if [ $rc -eq 0 ]; then \(run); rc=$?; fi; rm -f \"$f\"; exit $rc"
     }
 
     private static func trimmed(_ text: String) -> String {
@@ -144,25 +149,71 @@ enum ForgeCommandBuilder {
     }
 }
 
-/// 节点配置行提取：从部署/查看节点日志里捞客户端链接。
-/// 空地址（scheme 后无内容，如 tt://、hysteria2://）必须过滤——
-/// 脚本在地址未生成时可能打印空行，复制出去是废链接。
+/// 节点配置行提取：双通道逐行提取——Surge 策略行（名称 = 类型, 整行，
+/// MASQUE 只有这种形态）与 URI 分享链接。空地址（scheme 后无内容，
+/// 如 tt://、hysteria2://）必须过滤；去重保序。
 enum NodeLineExtractor {
-    private static let schemes = [
-        "tt", "vless", "hysteria2", "hy2", "tuic", "anytls",
+    private static let linkSchemes = [
+        "tt://", "vless://", "hysteria2://", "hy2://", "tuic://", "anytls://",
+    ]
+    private static let surgeTypes = [
+        "masque", "trust-tunnel", "hysteria2", "tuic-v5", "vless", "anytls",
     ]
 
     static func extract(from text: String) -> [String] {
         var found: [String] = []
         var seen = Set<String>()
-        let schemePattern = schemes.map { NSRegularExpression.escapedPattern(for: $0) }
-            .joined(separator: "|")
-        let pattern = "(?:\(schemePattern))://[^\\s\"'<>{}|]+"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let range = NSRange(text.startIndex..., in: text)
-        for match in regex.matches(in: text, range: range) {
-            guard let matchRange = Range(match.range, in: text) else { continue }
-            var link = String(text[matchRange])
+        for rawLine in text.split(separator: "\n") {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            if let surge = surgeLine(line) {
+                if seen.insert(surge).inserted { found.append(surge) }
+                continue
+            }
+            for link in links(in: line) where seen.insert(link).inserted {
+                found.append(link)
+            }
+        }
+        return found
+    }
+
+    /// Surge 策略行：名称 = 类型, ... 整行保留（名称可含中文/连字符）。
+    private static func surgeLine(_ line: String) -> String? {
+        for type in surgeTypes {
+            for marker in [" = \(type),", "=\(type),"] {
+                if let range = line.range(of: marker) {
+                    let name = line[..<range.lowerBound]
+                        .trimmingCharacters(in: .whitespaces)
+                    // 名称非空且不含 scheme/等号，避免把说明文字误认成策略行
+                    guard !name.isEmpty, !name.contains("://"),
+                          !name.contains("=") else { continue }
+                    return line
+                }
+            }
+        }
+        return nil
+    }
+
+    /// 一行内的全部 URI 链接：取到空白/引号/尖括号为止，
+    /// tt 长 base64（+/=）与 vless extra（{}| 等）不截断。
+    private static func links(in line: String) -> [String] {
+        var result: [String] = []
+        var searchStart = line.startIndex
+        while searchStart < line.endIndex {
+            var best: (scheme: String, range: Range<String.Index>)?
+            for scheme in linkSchemes {
+                if let range = line.range(of: scheme, range: searchStart..<line.endIndex),
+                   best == nil || range.lowerBound < best!.range.lowerBound {
+                    best = (scheme, range)
+                }
+            }
+            guard let hit = best else { break }
+            var end = hit.range.upperBound
+            while end < line.endIndex,
+                  !" \t\"'<>".contains(line[end]) {
+                end = line.index(after: end)
+            }
+            var link = String(line[hit.range.lowerBound..<end])
             while let last = link.last, "，。；、,.);".contains(last) {
                 link.removeLast()
             }
@@ -170,19 +221,38 @@ enum NodeLineExtractor {
                   link.filter({ $0 == "]" }).count > link.filter({ $0 == "[" }).count {
                 link.removeLast()
             }
-            // 空地址过滤：scheme:// 后只剩 ? 或 # 的是废链接
-            guard let schemeEnd = link.range(of: "://") else { continue }
-            let rest = link[schemeEnd.upperBound...]
-            guard rest.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
-            if seen.insert(link).inserted {
-                found.append(link)
+            if isUsableLink(link, scheme: hit.scheme) {
+                result.append(link)
             }
+            searchStart = end > hit.range.lowerBound ? end : hit.range.upperBound
         }
-        return found
+        return result
     }
 
-    /// 给链接生成注释：协议 · 节点名（# 后部分）。
+    /// scheme 后须有实际内容：含字母数字，且带 @（凭据）、.（主机）
+    /// 或 ? 后有参数（如 tt://?AAEC... 深链）。空地址过滤。
+    static func isUsableLink(_ candidate: String, scheme: String) -> Bool {
+        let rest = String(candidate.dropFirst(scheme.count))
+        guard rest.count >= 4, rest.contains(where: { $0.isLetter || $0.isNumber }) else {
+            return false
+        }
+        if rest.contains("@") || rest.contains(".") { return true }
+        if let q = rest.firstIndex(of: "?") {
+            return rest[rest.index(after: q)...].contains { $0.isLetter || $0.isNumber }
+        }
+        return false
+    }
+
+    /// 给配置行生成注释：Surge 行取 = 前名称与类型；链接取协议 · 节点名。
     static func annotate(_ link: String) -> String {
+        if let surge = surgeLine(link),
+           let eq = surge.range(of: "=") {
+            let name = surge[..<eq.lowerBound].trimmingCharacters(in: .whitespaces)
+            let type = surge[eq.upperBound...]
+                .split(separator: ",").first?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            return type.isEmpty ? name : "\(type) · \(name)"
+        }
         let scheme = link.components(separatedBy: "://").first ?? ""
         let name = link.components(separatedBy: "#").dropFirst().joined(separator: "#")
             .removingPercentEncoding ?? ""

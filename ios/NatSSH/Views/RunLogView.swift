@@ -21,10 +21,13 @@ struct RunLogView: View {
     @State private var links: [String] = []
     @State private var runTask: Task<Void, Never>?
     @State private var copiedAll = false
+    @State private var copiedLog = false
+    @State private var alreadyExists = false
+    @State private var showNodes = false
     /// SSH 执行中切后台保活（系统给的后台时间有限，长部署仍可能被挂起）
     @State private var backgroundKeeper = BackgroundTaskKeeper()
     /// 链接区最大高（区内可滚）。
-    private let linksMaxHeight: CGFloat = 190
+    private let linksMaxHeight: CGFloat = 320
 
     var body: some View {
         NavigationStack {
@@ -32,6 +35,23 @@ struct RunLogView: View {
                 logArea
                 if !links.isEmpty {
                     linksArea
+                }
+                if alreadyExists {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(L10n.t("log.alreadyExists", language),
+                              systemImage: "info.circle.fill")
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(L10n.t("log.viewNodes", language)) {
+                            showNodes = true
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular.tint(GlassTheme.accent.opacity(0.16)),
+                                 in: .rect(cornerRadius: 18))
                 }
                 if let statusMessage {
                     Label(
@@ -65,9 +85,19 @@ struct RunLogView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 12) {
                     if isRunning {
                         ProgressView()
-                    } else if !links.isEmpty {
+                    } else if !logText.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = logText
+                            copiedLog = true
+                        } label: {
+                            Image(systemName: copiedLog ? "checkmark" : "doc.text")
+                        }
+                        .accessibilityLabel(copiedLog ? L10n.t("log.copiedLog", language) : L10n.t("log.copyLog", language))
+                    }
+                    if !isRunning, !links.isEmpty {
                         Button {
                             UIPasteboard.general.string = links.joined(separator: "\n")
                             copiedAll = true
@@ -76,9 +106,14 @@ struct RunLogView: View {
                         }
                         .accessibilityLabel(copiedAll ? L10n.t("log.copiedAll", language) : L10n.t("log.copyAll", language))
                     }
+                    }
                 }
             }
             .interactiveDismissDisabled(isRunning)
+            .sheet(isPresented: $showNodes) {
+                RunLogView(server: server, title: L10n.t("log.viewNodes", language),
+                           command: ForgeCommandBuilder.infoCommand(code: "all"))
+            }
             .task {
                 await start()
             }
@@ -117,6 +152,7 @@ struct RunLogView: View {
             Text(L10n.tf("log.linksTitle", language, links.count))
                 .font(.subheadline.bold())
             ScrollView {
+                GlassEffectContainer(spacing: 8) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(links, id: \.self) { link in
                         Button {
@@ -134,6 +170,7 @@ struct RunLogView: View {
                                     Text(link)
                                         .font(.system(.caption, design: .monospaced))
                                         .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
                                         .foregroundStyle(.primary)
                                 }
                                 Spacer(minLength: 0)
@@ -144,8 +181,9 @@ struct RunLogView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .themedGlassCard(cornerRadius: 16)
+                        .themedGlassCard(cornerRadius: 16, shadow: false)
                     }
+                }
                 }
             }
             .frame(maxHeight: linksMaxHeight)
@@ -174,8 +212,15 @@ struct RunLogView: View {
                         : L10n.t("log.doneLinks", language)
                 case .failed(let message, _):
                     isRunning = false
-                    statusIsError = true
-                    statusMessage = message
+                    if logText.contains("ALREADY_EXISTS") {
+                        // 已装过是防重复的预期结果，不是故障：中性提示，
+                        // 不红字误报，免得用户误卸载正常实例
+                        alreadyExists = true
+                        statusMessage = nil
+                    } else {
+                        statusIsError = true
+                        statusMessage = message
+                    }
                 }
                 // 链接提取扫全文，每块都跑是 O(n²)；节流到约 1 秒一次，结束时再全量提取
                 if ContinuousClock.now - lastLinkExtract >= .seconds(1) {
