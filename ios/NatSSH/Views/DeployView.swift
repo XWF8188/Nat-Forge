@@ -345,8 +345,8 @@ struct DeployView: View {
 
     private var previewCard: some View {
         GlassCard(
-            title: "命令预览", shadow: false,
-            footer: "参数与 Nat-Forge 站点生成器一致；执行形态为先下载到临时文件再运行（站点为管道执行）。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。"
+            title: "命令预览",
+            footer: "参数与 Nat-Forge 站点生成器一致；执行形态为先下载到临时文件再运行（站点为管道执行）。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。", shadow: false
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
