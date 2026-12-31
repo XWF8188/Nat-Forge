@@ -259,6 +259,116 @@ final class AIMCPTests: XCTestCase {
         XCTAssertFalse(prompt.contains("example.com"))
     }
 
+    // MARK: - 正常聊天模式默认不拉 MCP，技能调用锁定工具模式
+
+    func testSkillRequiresMCPMarkers() {
+        XCTAssertTrue(AIMCPLogic.skillRequiresMCP(.callMuse))
+        XCTAssertFalse(AIMCPLogic.skillRequiresMCP(.skillCreator))
+        let surge = AISkill(name: "surge-check", description: "看 Surge 状态",
+                            instructions: "用 Surge 的工具查策略组")
+        XCTAssertTrue(AIMCPLogic.skillRequiresMCP(surge))
+        let customMCP = AISkill(name: "weather", description: "查天气",
+                                instructions: "调用 MCP 服务器的 weather 工具")
+        XCTAssertTrue(AIMCPLogic.skillRequiresMCP(customMCP))
+        let upper = AISkill(name: "ops", description: "OPS",
+                            instructions: "Use SURGE via MCP")
+        XCTAssertTrue(AIMCPLogic.skillRequiresMCP(upper))
+        let writing = AISkill(name: "polish", description: "润色文字",
+                              instructions: "把用户给的文字改得更通顺，不要改原意")
+        XCTAssertFalse(AIMCPLogic.skillRequiresMCP(writing))
+        // 词边界：museum/surgeon 类普通词不误触发
+        let museum = AISkill(name: "museum-guide", description: "博物馆导览",
+                             instructions: "介绍 museum 展品，提到 surgeon 也不触发")
+        XCTAssertFalse(AIMCPLogic.skillRequiresMCP(museum))
+        // 下划线/连字符是边界：mcp_ 前缀与联动桥工具名命中
+        let prefixed = AISkill(name: "bridge", description: "联动",
+                               instructions: "找 mcp_ 开头的工具，调用 check_task_result 查结果")
+        XCTAssertTrue(AIMCPLogic.skillRequiresMCP(prefixed))
+        let sendTask = AISkill(name: "delegate", description: "转交任务",
+                               instructions: "用 send_task_to_muse 发送")
+        XCTAssertTrue(AIMCPLogic.skillRequiresMCP(sendTask))
+        // 纯中文不写明 MCP/Surge/Muse：不触发（名实可预期）
+        let chineseOnly = AISkill(name: "呼叫助手", description: "转交任务",
+                                  instructions: "把任务转交给另一个助手处理")
+        XCTAssertFalse(AIMCPLogic.skillRequiresMCP(chineseOnly))
+    }
+
+    func testShouldLoadMCPDecision() {
+        // 新聊天普通消息：不拉
+        XCTAssertFalse(AIMCPLogic.shouldLoadMCP(
+            planMode: false, toolModeEnabled: false,
+            skillRequiresMCP: false, hasEnabledServers: true))
+        // 显式调用需 MCP 的技能：拉
+        XCTAssertTrue(AIMCPLogic.shouldLoadMCP(
+            planMode: false, toolModeEnabled: false,
+            skillRequiresMCP: true, hasEnabledServers: true))
+        // 已锁定工具模式后普通消息：继续拉
+        XCTAssertTrue(AIMCPLogic.shouldLoadMCP(
+            planMode: false, toolModeEnabled: true,
+            skillRequiresMCP: false, hasEnabledServers: true))
+        // Plan 模式：锁定/技能调用都不拉
+        XCTAssertFalse(AIMCPLogic.shouldLoadMCP(
+            planMode: true, toolModeEnabled: true,
+            skillRequiresMCP: true, hasEnabledServers: true))
+        // 无已启用服务器：不拉
+        XCTAssertFalse(AIMCPLogic.shouldLoadMCP(
+            planMode: false, toolModeEnabled: true,
+            skillRequiresMCP: true, hasEnabledServers: false))
+        // 成功才锁：技能调用且 fetch 拿到工具才锁定
+        XCTAssertTrue(AIMCPLogic.nextToolMode(
+            current: false, skillInvoked: true, fetchSucceededWithTools: true))
+        // fetch 失败/无工具：不锁定，下次再调用技能重试
+        XCTAssertFalse(AIMCPLogic.nextToolMode(
+            current: false, skillInvoked: true, fetchSucceededWithTools: false))
+        // 普通轮/普通技能不锁定
+        XCTAssertFalse(AIMCPLogic.nextToolMode(
+            current: false, skillInvoked: false, fetchSucceededWithTools: true))
+        // 已锁定保持：后续轮 fetch 失败不自动解锁
+        XCTAssertTrue(AIMCPLogic.nextToolMode(
+            current: true, skillInvoked: false, fetchSucceededWithTools: false))
+        XCTAssertTrue(AIMCPLogic.nextToolMode(
+            current: true, skillInvoked: true, fetchSucceededWithTools: false))
+    }
+
+    func testConversationToolModeDefaultAndLegacyDecode() throws {
+        XCTAssertFalse(AIConversation().mcpToolModeEnabled)
+        let legacy = #"{"title":"旧聊天","messages":[]}"#
+        let decoded = try JSONDecoder().decode(
+            AIConversation.self, from: Data(legacy.utf8))
+        XCTAssertFalse(decoded.mcpToolModeEnabled)
+        var locked = AIConversation()
+        locked.mcpToolModeEnabled = true
+        let roundTrip = try JSONDecoder().decode(
+            AIConversation.self, from: JSONEncoder().encode(locked))
+        XCTAssertTrue(roundTrip.mcpToolModeEnabled)
+    }
+
+    func testSystemPromptMCPModeWording() {
+        // 正常聊天模式：明说未加载、需技能调用开启，不写已启用
+        let normal = AISystemPromptBuilder.build(
+            userPrompt: "", replyLanguage: "自动", planMode: false,
+            browserEnabled: false, serverName: nil, skills: [.callMuse],
+            mcpServerNames: [], mcpToolModeEnabled: false, extra: nil)
+        XCTAssertTrue(normal.contains("正常聊天模式"))
+        XCTAssertTrue(normal.contains("MCP 工具默认未加载"))
+        XCTAssertTrue(normal.contains("/call-muse"))
+        XCTAssertFalse(normal.contains("MCP 工具已启用"))
+        // 工具模式已锁定但本轮无可用工具：明说不可用
+        let lockedNoTools = AISystemPromptBuilder.build(
+            userPrompt: "", replyLanguage: "自动", planMode: false,
+            browserEnabled: false, serverName: nil, skills: [],
+            mcpServerNames: [], mcpToolModeEnabled: true, extra: nil)
+        XCTAssertTrue(lockedNoTools.contains("没有可用的 MCP 工具"))
+        XCTAssertFalse(lockedNoTools.contains("MCP 工具已启用"))
+        // 工具模式且有服务器：写已启用服务器名
+        let locked = AISystemPromptBuilder.build(
+            userPrompt: "", replyLanguage: "自动", planMode: false,
+            browserEnabled: false, serverName: nil, skills: [],
+            mcpServerNames: ["Muse"], mcpToolModeEnabled: true, extra: nil)
+        XCTAssertTrue(locked.contains("MCP 工具已启用"))
+        XCTAssertTrue(locked.contains("Muse"))
+    }
+
     // MARK: - 配置校验 / 令牌不进 JSON
 
     func testServerValidation() {

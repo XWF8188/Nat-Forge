@@ -150,11 +150,26 @@ final class AIStore: ObservableObject {
         return true
     }
 
-    func deleteConversation(_ conversation: AIConversation) {
+    /// 删除会话并清理其附件原文件：删除前确认无其它现存会话/
+    /// 待发附件仍引用同一 storedRelativePath，避免误删还在用的。
+    func deleteConversation(_ conversation: AIConversation,
+                            retainedAttachments: [AIAttachment] = []) {
+        var candidates = AIAttachmentFileStore.storedPaths(
+            in: [conversation])
+        if let stored = conversations.first(where: {
+            $0.id == conversation.id
+        }) {
+            candidates.formUnion(AIAttachmentFileStore.storedPaths(
+                in: [stored]))
+        }
         deletedConversationIDs.insert(conversation.id)
         conversations.removeAll { $0.id == conversation.id }
         openChatIDs.removeAll { $0 == conversation.id }
         save()
+        AIAttachmentFileStore.deleteUnreferencedStoredFiles(
+            candidates: candidates,
+            retainedConversations: conversations,
+            retainedAttachments: retainedAttachments)
     }
 
     // MARK: - 已发送消息 / Open Chats
@@ -588,7 +603,14 @@ final class AIStore: ObservableObject {
 
     /// 备份恢复后热刷新：先清内存再重读，备份里没有的项不残留旧值，
     /// 免得恢复后还要重启 App、或旧内存下一次 save 把恢复数据盖回去。
-    func reloadFromDefaults() { load() }
+    func reloadFromDefaults() {
+        let candidates = AIAttachmentFileStore.storedPaths(
+            in: conversations)
+        load()
+        // 恢复替换历史后，旧会话附件原文件无引用则清理。
+        AIAttachmentFileStore.deleteUnreferencedStoredFiles(
+            candidates: candidates, retainedConversations: conversations)
+    }
 
     /// 解码失败时保留原始数据：原样备份到 <key>.undecodable-backup
     /// （已有不同备份时另存带时间戳的键，已有相同备份不重复写），

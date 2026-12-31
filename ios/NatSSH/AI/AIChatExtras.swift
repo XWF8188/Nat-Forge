@@ -1319,47 +1319,93 @@ struct AICameraPicker: UIViewControllerRepresentable {
 
 // MARK: - 附件加载
 
-enum AIAttachmentLoader {
-    /// 图片压缩到最长边 1568 后 JPEG base64，随消息发给视觉模型。
-    static func imageAttachment(_ image: UIImage, name: String = "photo.jpg") -> AIAttachment? {
-        let maxSide: CGFloat = 1568
-        let size = image.size
-        let scale = min(1, maxSide / max(size.width, size.height))
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: target)
-        let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
-        guard let data = resized.jpegData(compressionQuality: 0.8) else { return nil }
-        return AIAttachment(kind: .image, name: name, mimeType: "image/jpeg",
-                            base64: data.base64EncodedString())
+/// 图片附件编码纯逻辑：真像素封顶与体积降级步进。
+/// 旧实现用 UIGraphicsImageRenderer 默认 format（scale=屏幕倍率 3x），
+/// target 是 point 尺寸，相机大图实际输出约 4704px、JPEG 数 MB，
+/// 服务商拒收换成 [Unsupported Image]；相册截图内容平坦体积小才没事。
+enum AIImageEncodingLogic {
+    /// 输出最长边真像素上限
+    static let maxPixelSide = 1568
+    /// JPEG 字节上限，base64 后约 2MB，不超服务商常见限制
+    static let maxJPEGBytes = 1_500_000
+
+    /// 目标像素尺寸：长边封顶、不放大、宽高比不变、最小 1px。
+    /// 入参为方向校正后的源像素（UIImage.size 已含 orientation 交换）。
+    static func targetPixelSize(sourceWidth: Int, sourceHeight: Int,
+                                maxSide: Int = maxPixelSide) -> (width: Int, height: Int) {
+        let w = max(1, sourceWidth), h = max(1, sourceHeight)
+        let long = max(w, h)
+        guard long > maxSide else { return (w, h) }
+        let ratio = Double(maxSide) / Double(long)
+        return (max(1, Int((Double(w) * ratio).rounded())),
+                max(1, Int((Double(h) * ratio).rounded())))
     }
 
-    /// 文件：复制到 AI 工作目录（Documents/AIWorkspace），文本文件读内容注入。
-    static func fileAttachment(url: URL) throws -> AIAttachment {
-        let name = url.lastPathComponent
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        let data: Data
-        do { data = try Data(contentsOf: url) } catch {
-            throw NSError(domain: "AIAttachmentLoader", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: L10n.cf("chat.attach.fileFailed", name)])
+    struct Attempt: Equatable {
+        var maxSide: Int
+        var quality: Double
+    }
+
+    /// 编码步进：先封顶 0.8 质量，超体积逐级降质量/尺寸。
+    /// 小图不放大，步进长边不超过源长边。
+    static func attempts(sourceLongSide: Int) -> [Attempt] {
+        let base = min(maxPixelSide, max(1, sourceLongSide))
+        let raw: [(Double, Double)] = [(1, 0.8), (1, 0.65), (0.8, 0.65),
+                                       (0.64, 0.6), (0.5, 0.55)]
+        var result: [Attempt] = []
+        for (fraction, quality) in raw {
+            let side = max(1, Int((Double(base) * fraction).rounded()))
+            let attempt = Attempt(maxSide: side, quality: quality)
+            if result.last != attempt { result.append(attempt) }
         }
-        copyToWorkspace(url: url, name: name)
-        let ext = url.pathExtension.lowercased()
-        let imageExts = ["jpg", "jpeg", "png", "gif", "webp", "heic"]
-        if imageExts.contains(ext), let image = UIImage(data: data),
-           let att = imageAttachment(image, name: name) {
-            return att
-        }
-        if let text = decodeText(data), !text.contains("\0") {
-            var content = String(text.prefix(60_000))
-            if text.count > 60_000 || data.count > 200_000 {
-                content += "\n" + L10n.cf("extras.attachment.truncated", data.count, text.count)
+        return result
+    }
+
+    /// 当前步进编码结果是否可接受；最后一步无论大小都接受（已尽力降级）。
+    static func accepts(byteCount: Int, attemptIndex: Int, attemptCount: Int) -> Bool {
+        byteCount <= maxJPEGBytes || attemptIndex >= attemptCount - 1
+    }
+}
+
+enum AIAttachmentLoader {
+    /// 图片压缩到最长边 1568 真像素后 JPEG base64，随消息发给视觉模型。
+    /// 相机/相册/文件图片统一此路径；renderer format scale=1，
+    /// 输出像素即 target，不被屏幕倍率放大。超体积逐级降级。
+    static func imageAttachment(_ image: UIImage, name: String = "photo.jpg") -> AIAttachment? {
+        // image.size 为方向校正后的 point 尺寸，乘 image.scale 得源像素
+        let sourceWidth = Int((image.size.width * image.scale).rounded())
+        let sourceHeight = Int((image.size.height * image.scale).rounded())
+        guard sourceWidth > 0, sourceHeight > 0 else { return nil }
+        let attempts = AIImageEncodingLogic.attempts(
+            sourceLongSide: max(sourceWidth, sourceHeight))
+        for (index, attempt) in attempts.enumerated() {
+            let target = AIImageEncodingLogic.targetPixelSize(
+                sourceWidth: sourceWidth, sourceHeight: sourceHeight,
+                maxSide: attempt.maxSide)
+            let targetSize = CGSize(width: target.width, height: target.height)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+            // draw(in:) 按 imageOrientation 校正方向，输出不再带旋转标记
+            let resized = renderer.image { context in
+                // opaque 画布默认黑底：透明图（PNG 截图/贴纸）
+                // 先填白再画，透明区不变成黑块；不透明照片
+                // 全覆盖画布，填白无影响
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: targetSize))
+                image.draw(in: CGRect(origin: .zero, size: targetSize))
             }
-            return AIAttachment(kind: .file, name: name, mimeType: "text/plain",
-                                textContent: content)
+            guard let data = resized.jpegData(
+                compressionQuality: CGFloat(attempt.quality)) else { continue }
+            if AIImageEncodingLogic.accepts(
+                byteCount: data.count, attemptIndex: index,
+                attemptCount: attempts.count) {
+                return AIAttachment(kind: .image, name: name, mimeType: "image/jpeg",
+                                    base64: data.base64EncodedString())
+            }
         }
-        return AIAttachment(kind: .file, name: name,
-                            note: L10n.cf("extras.attachment.binaryNote", data.count))
+        return nil
     }
 
     /// 文本解码依次试 UTF-8、UTF-16、GB18030（兼容 GBK 中文文件），都不行算二进制。
@@ -1375,15 +1421,6 @@ enum AIAttachmentLoader {
         return String(data: slice, encoding: gb18030)
     }
 
-    static func copyToWorkspace(url: URL, name: String) {
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-        else { return }
-        let dir = docs.appendingPathComponent("AIWorkspace", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(name)
-        try? FileManager.default.removeItem(at: dest)
-        try? FileManager.default.copyItem(at: url, to: dest)
-    }
 }
 
 
@@ -1449,7 +1486,7 @@ final class AIFilePickerPresenter: NSObject, UIDocumentPickerDelegate {
     }
 }
 
-// MARK: - 附件预览（图片全屏 / 视频播放）
+// MARK: - 附件大图（附加能力；消息内已直接显示真实内容）
 
 struct AIAttachmentPreviewView: View {
     @AppStorage("appLanguage") private var language: AppLanguage = .zhHans
@@ -1458,27 +1495,25 @@ struct AIAttachmentPreviewView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if attachment.kind == .image,
-                   let base64 = attachment.base64,
-                   let data = Data(base64Encoded: base64),
-                   let image = UIImage(data: data) {
-                    ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: UIScreen.main.bounds.width)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if attachment.kind == .image,
+                       let base64 = attachment.base64 {
+                        AIAttachmentBase64ImageView(
+                            base64: base64,
+                            cacheKey: "\(attachment.id.uuidString)-preview",
+                            maxWidth: UIScreen.main.bounds.width - 28,
+                            maxHeight: UIScreen.main.bounds.height * 0.78,
+                            maxPixelSize: 2400)
+                            .clipShape(RoundedRectangle(cornerRadius: 16,
+                                                        style: .continuous))
+                    } else {
+                        AIAttachmentDirectView(attachment: attachment,
+                                               language: language)
                     }
-                } else if attachment.kind == .video,
-                          let path = attachment.previewPath,
-                          FileManager.default.fileExists(atPath: path) {
-                    VideoPlayer(player: AVPlayer(url: URL(fileURLWithPath: path)))
-                } else {
-                    Text(L10n.t("chat.attach.previewUnavailable", language))
-                        .foregroundStyle(GlassTheme.readableSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .glassPage()

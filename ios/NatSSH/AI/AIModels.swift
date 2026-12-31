@@ -217,22 +217,297 @@ enum AIScrollBottomLogic {
         return !isNearBottom(distanceFromBottom: distanceFromBottom, wasNearBottom: wasNearBottom)
     }
 
-    /// 流式跟随开关：只有用户本人滚动（拖动/惯性）才改变跟随状态——
-    /// 上滑离底超过 hideThreshold 即停跟随（查看历史不被新内容强拉），
-    /// 滑回 hideThreshold 以内恢复跟随。程序自动滚动、流式内容长高
-    /// 造成的离底不算用户上滑，不得关掉跟随（旧实现靠拖拽手势+
-    /// 1.2 秒计时判定，计时窗口内内容长高会被误判成手动上滑，
-    /// 跟随被误关后思考/正文再长也不跟底）。
+    /// 用户滚动阶段（跟随判定用）：tracking=手指按住未移动（长按菜单/
+    /// 按住阅读），interacting=手指拖动中，decelerating=松手惯性中，
+    /// settled=用户滚动刚停稳（一次性事件），idle=无用户滚动
+    /// （程序滚动/内容长高都归这里）。
+    enum UserPhase {
+        case idle, tracking, interacting, decelerating, settled
+    }
+
+    /// 流式跟随开关：只认用户真实上滑——拖动中离底超过 hideThreshold
+    /// 即停跟随（查看历史不被新内容强拉），滑回 hideThreshold 以内
+    /// 恢复；惯性阶段不关跟随（流式长高本身会拉大距底，与惯性重叠
+    /// 时按距底关跟随会被误判，关后镜头再也跟不上输出），停稳后
+    /// 距底超过 hideThreshold 即关（轻 flick 靠惯性停在距底 31-90
+    /// 也是手动上滑，不再滞回保持跟随被强拉回底部）。tracking
+    /// 按住未移动不改变跟随，长按菜单/按住阅读时内容长高不误关。
+    /// 程序滚动、内容长高（idle）不改变跟随。
     static func followBottom(current: Bool, distanceFromBottom: Double,
-                             userScrolling: Bool) -> Bool {
-        guard userScrolling else { return current }
-        return distanceFromBottom <= hideThreshold
+                             phase: UserPhase) -> Bool {
+        switch phase {
+        case .interacting, .settled:
+            return distanceFromBottom <= hideThreshold
+        case .decelerating:
+            return distanceFromBottom <= hideThreshold ? true : current
+        case .tracking, .idle:
+            return current
+        }
+    }
+
+    /// 用户滚动停稳后是否补滚到底：只在距底 hideThreshold 以内
+    /// （跟随判定同阈值）才补，停在更远处是手动上滑看历史，
+    /// 不强拉回底部。
+    static func shouldScrollAfterSettle(distanceFromBottom: Double) -> Bool {
+        distanceFromBottom <= hideThreshold
+    }
+
+    /// 停稳落点闩锁 settledAway：用户主动滚动停稳距底超
+    /// hideThreshold 置位（轻 flick 停 31-90 不被钉底拉回），
+    /// 停在 30 内清位。只由停稳判定调用，生成长高不置位。
+    static func settledAwayAfterSettle(distanceFromBottom: Double) -> Bool {
+        distanceFromBottom > hideThreshold
+    }
+
+    /// 滚动中滑回距底 hideThreshold 内是否清闩锁：只认用户
+    /// 真实滚动（拖动/惯性/停稳），生成长高与程序滚动（idle）
+    /// 及按住未移动（tracking）不清，避免闩锁刚置位被误清。
+    /// 点浮钮/发新消息清闩锁由调用方显式执行，不走这里。
+    static func shouldClearSettledAwayOnScroll(
+        distanceFromBottom: Double, phase: UserPhase) -> Bool {
+        switch phase {
+        case .interacting, .decelerating, .settled:
+            return distanceFromBottom <= hideThreshold
+        case .tracking, .idle:
+            return false
+        }
     }
 
     /// 是否应自动滚到底：跟随开且用户不在滚动中（滚动中不与手势抢位置，
     /// 停稳后由停滚回调补滚）。
     static func shouldAutoScroll(followBottom: Bool, userScrolling: Bool) -> Bool {
         followBottom && !userScrolling
+    }
+
+    /// 手动滚底通道执行判定：跟随开、用户未滚动、且镜头确实落后
+    /// （距底超过小阈值）才补滚；已贴底时跳过，不与 sizeChanges
+    /// 锚底双通道逐 token 抢同一目标造成抖动。离散事件（新消息/
+    /// 生成开始结束/报错）传 force 绕过距底检查，避免距底读数
+    /// 尚未更新（新内容高度未测）时误跳过。
+    static let manualScrollSkipDistance: Double = 8
+    static func shouldManualScrollToBottom(followBottom: Bool,
+                                           userScrolling: Bool,
+                                           distanceFromBottom: Double,
+                                           force: Bool = false) -> Bool {
+        guard shouldAutoScroll(followBottom: followBottom,
+                               userScrolling: userScrolling) else { return false }
+        return force || distanceFromBottom > manualScrollSkipDistance
+    }
+
+    /// 滚底落点校验：跟随仍开、用户未滚动、实际距底仍超过容差，
+    /// 才补滚一次（懒加载高度估算不准时 scrollTo 落点偏短的兜底）。
+    static func shouldRetryLanding(followBottom: Bool, userScrolling: Bool,
+                                   distanceFromBottom: Double) -> Bool {
+        followBottom && !userScrolling && distanceFromBottom > 2
+    }
+
+    /// 定时钉底节拍（毫秒）：生成中独立于 token 到达持续纠正镜头，
+    /// 不被高频 delta 重置/取消。100ms 足够跟上输出速度，又不逐帧
+    /// 抢滚动位置。
+    static let pinIntervalMs: UInt64 = 100
+
+    /// 定时钉底是否应执行：只在生成中、跟随开、用户未真实滚动
+    /// （拖动/惯性/按住都暂停，不与手指抢位置）、内容超出一屏、
+    /// 停稳判定未待执行时钉。手动上滑关跟随后立即停钉，滑回
+    /// 底部恢复跟随后自动续钉；生成结束/切会话由调用方停定时器。
+    static func shouldPinToBottom(isGenerating: Bool, followBottom: Bool,
+                                  userScrolling: Bool, contentFits: Bool,
+                                  settlePending: Bool,
+                                  settleAwaiting: Bool = false,
+                                  settledAway: Bool = false) -> Bool {
+        // settleAwaiting：用户已实际位移但停稳判定还没执行（阶段
+        // 先变 animating/idle、判定延后一帧的窗口）——此时钉底会
+        // 把轻 flick 在判定关跟随前先拉回底部，必须让路。
+        // settledAway：停稳落点距底超 hideThreshold 的闩锁，
+        // 距底读数随后被长高/估算修正也不钉，直到滑回底部恢复。
+        isGenerating && followBottom && !userScrolling
+            && !contentFits && !settlePending
+            && !settleAwaiting && !settledAway
+    }
+
+    /// 生成中单通道：定时钉底运行期间，签名/高度触发的手动滚底
+    /// 让路，避免锚底+签名+钉底三通道叠加 10Hz 步进抖动。
+    /// force 离散事件（生成开始/结束/新消息）不让路。
+    static func shouldYieldToPin(isGenerating: Bool, pinRunning: Bool,
+                                 force: Bool) -> Bool {
+        isGenerating && pinRunning && !force
+    }
+
+    /// 切会话 reset 后是否补启动钉底：新会话正在生成就启动，
+    /// 不依赖标志 onChange/onAppear（切会话先停钉、标志无变化、
+    /// 视图不重现时否则全程无钉）。
+    static func shouldRestartPinAfterReset(isGenerating: Bool) -> Bool {
+        isGenerating
+    }
+
+    /// userScrolling 卡真自愈：阶段已 idle（无用户滚动）但标志
+    /// 仍真，属回调丢失的残留，复位；拖动/惯性/按住中不复位，
+    /// 长按阅读不被误判。
+    static func shouldHealUserScrolling(userScrolling: Bool,
+                                        phase: UserPhase) -> Bool {
+        userScrolling && phase == .idle
+    }
+
+    /// 本拍是否真滚：宁可多滚不可漏滚。内容签名变了（新 token/
+    /// 思考/工具增长）一律滚，不信距底读数——LazyVStack 估算高度
+    /// 会让距底低报、误判已贴底。签名没变但距底仍超过容差也滚，
+    /// 让懒加载实测高度逐步收敛到真底部；两者皆无才跳过，
+    /// 避免已贴底时无意义重复滚动。
+    /// 连续跳过多少拍后强制执行一拍：落点偏短但距底低报 ≤2、
+    /// 签名又暂停变化时，周期强制滚让实测高度晚修正有纠正
+    /// 通道，不留收敛盲区。5 拍 = 约 500ms。
+    static let pinForceEveryTicks = 5
+    static func shouldExecutePin(distanceFromBottom: Double,
+                                 signatureChanged: Bool,
+                                 ticksSinceExecute: Int = 0) -> Bool {
+        signatureChanged || distanceFromBottom > 2
+            || ticksSinceExecute >= pinForceEveryTicks
+    }
+
+    /// 生成结束落点复查节拍（毫秒，逐段延时）：覆盖高度晚
+    /// 收敛，累计约 1.85 秒；第 3 次（约 850ms）强制补滚一次，
+    /// 不信距底低报的假已贴底，跟随已关时调用方不执行。
+    static let landingCheckDelaysMs: [UInt64] = [120, 230, 500, 1000]
+    static func shouldForceLanding(checkIndex: Int) -> Bool {
+        checkIndex == 2
+    }
+
+    /// 落点校验是否继续下一次复查：首查（约 120ms）不通过——距底
+    /// 已贴底但高度可能还没测准、或用户正滚动条件暂不满足——只要
+    /// 跟随仍开就继续约 350ms 复查，不提前放弃；只有跟随被关
+    /// （用户上滑看历史）或已是最后一次才停。
+    static func shouldContinueLandingChecks(followBottom: Bool,
+                                            isLastCheck: Bool) -> Bool {
+        followBottom && !isLastCheck
+    }
+
+    // MARK: 系统级底部锚定（主跟随机制）
+
+    /// 是否启用系统底部锚定（scrollPosition 绑定底部哨兵 +
+    /// defaultScrollAnchor sizeChanges .bottom）：生成中、跟随开、
+    /// 未闩锁停远处、且用户未真实位移时由系统在内容长高
+    /// （含突发一帧长高超一屏）时维持贴底，不靠 scrollTo
+    /// 落点与距底读数。用户拖动/惯性位移中必须禁用：否则
+    /// 快速输出时锚定把镜头钉死、绑定永不离开哨兵，用户
+    /// 上滑逃不出去、跟随永不关。tracking 按住未移动不算
+    /// 位移，锚定保持。手动上滑关跟随或停稳闩锁后亦禁用。
+    static func shouldAnchorBottom(isGenerating: Bool, followBottom: Bool,
+                                   settledAway: Bool,
+                                   userDisplacing: Bool = false) -> Bool {
+        isGenerating && followBottom && !settledAway && !userDisplacing
+    }
+
+    /// 用户真实位移逃逸：拖动/惯性中距底超 hideThreshold
+    /// 即关跟随并解绑（调用方执行），保证快速输出时上滑
+    /// 一次就能逃出锚定。只认用户手势位移（displaced），
+    /// 生成长高/程序滚动（idle/tracking）不逃逸误关；滑回
+    /// 阈值内由 followBottom 恢复跟随。
+    static func shouldEscapeFollow(distanceFromBottom: Double,
+                                   phase: UserPhase,
+                                   userDisplaced: Bool) -> Bool {
+        guard userDisplaced, distanceFromBottom > hideThreshold
+        else { return false }
+        switch phase {
+        case .interacting, .decelerating: return true
+        case .idle, .tracking, .settled: return false
+        }
+    }
+
+    /// scrollPosition 绑定离开底部哨兵时是否判定用户手动上滑
+    /// 并关跟随：只认拖动/惯性阶段的位移，且距底须超
+    /// hideThreshold 容差——微滑数 pt、按住未移动时绑定
+    /// 变化不误关跟随。程序滚动、内容长高（idle/settled）
+    /// 时绑定变化不关跟随。
+    static func shouldUnfollowOnScrollPositionChange(
+        newIsBottomSentinel: Bool, phase: UserPhase,
+        distanceFromBottom: Double) -> Bool {
+        guard !newIsBottomSentinel,
+              distanceFromBottom > hideThreshold else { return false }
+        switch phase {
+        case .interacting, .decelerating: return true
+        case .idle, .tracking, .settled: return false
+        }
+    }
+
+    /// 定时钉底降级为兜底：系统锚定为主通道。镜头真落后
+    /// 超大阈值（突发输出锚定未跟上）立即补滚；落后小阈值
+    /// 以上但未超大阈值时，内容签名变化（新输出到达）也
+    /// 补滚，不留 50-89 无人纠正的盲区。已贴底（距底小
+    /// 阈值内）不滚，不与锚定逐拍抢同一目标。
+    static let pinFallbackDistance: Double = 90
+    static func shouldExecutePinFallback(distanceFromBottom: Double,
+                                         signatureChanged: Bool = false)
+        -> Bool {
+        distanceFromBottom > pinFallbackDistance
+            || (signatureChanged
+                && distanceFromBottom > manualScrollSkipDistance)
+    }
+
+    /// 初始定位锚：内容一屏放得下（短会话/欢迎区）顶锚，
+    /// 与原布局一致、不被推到底部留白；超一屏才底锚，
+    /// 进历史会话定位最新消息。
+    static func shouldUseTopInitialAnchor(contentFits: Bool) -> Bool {
+        contentFits
+    }
+
+    /// 切会话 reset 后是否补绑底部哨兵：切入正在生成会话时
+    /// reset 只置 nil、常驻视图不重现、生成标志无变化、
+    /// token 不改消息数，无人 bind 则只剩 sizeChanges 单
+    /// 通道。生成中、跟随开、未闩锁、用户未滚动时补绑。
+    static func shouldBindAfterReset(isGenerating: Bool,
+                                     followBottom: Bool,
+                                     settledAway: Bool,
+                                     userScrolling: Bool) -> Bool {
+        isGenerating && followBottom && !settledAway && !userScrolling
+    }
+
+    /// 重绑底部哨兵是否放行：跟随开、未闩锁、且用户未在
+    /// 手动滚动中——重绑不抢手动滚动位置，停稳/滑回后再绑。
+    static func shouldBindBottomAnchor(followBottom: Bool,
+                                       settledAway: Bool,
+                                       userScrolling: Bool,
+                                       userDisplacing: Bool) -> Bool {
+        followBottom && !settledAway && !userScrolling
+            && !userDisplacing
+    }
+}
+
+/// 滚底请求合并器（纯逻辑，可单测）：runloop 合并+尾随，不是时间
+/// 节流——同一 runloop 内的多次请求合并为下一次 runloop 执行一次，
+/// 执行期间再来的请求记尾随、执行后再排一次。高频 token 下不反复
+/// 取消待执行的滚底（旧实现每次签名变化 cancel 上一个延后任务，
+/// token 间隔小于延后时长时滚底永远执行不了，镜头停住跟不上
+/// 输出）。force 标记随尾随传递，离散事件的强制滚底不被合并吞掉。
+struct AIScrollCoalescer {
+    private(set) var queued = false
+    private var trailing = false
+    private var trailingForce = false
+
+    /// 请求一次滚底：返回 true 表示调用方应排队执行；
+    /// 已有排队时返回 false 并记住尾随需求（含 force）。
+    mutating func request(force: Bool = false) -> Bool {
+        if queued {
+            trailing = true
+            trailingForce = trailingForce || force
+            return false
+        }
+        queued = true
+        return true
+    }
+
+    /// 排队的滚底已执行：返回尾随需求与尾随是否强制。
+    mutating func consume() -> (needsTrailing: Bool, force: Bool) {
+        queued = false
+        let result = (needsTrailing: trailing, force: trailingForce)
+        trailing = false
+        trailingForce = false
+        return result
+    }
+
+    mutating func reset() {
+        queued = false
+        trailing = false
+        trailingForce = false
     }
 }
 
@@ -315,7 +590,7 @@ extension AIChatSettings {
 
 enum AIMessageRole: String, Codable { case user, assistant, tool, system }
 
-struct AIAttachment: Identifiable, Codable, Equatable {
+struct AIAttachment: Identifiable, Codable, Equatable, Sendable {
     enum Kind: String, Codable { case image, file, video }
     var id: UUID = UUID()
     var kind: Kind
@@ -323,8 +598,70 @@ struct AIAttachment: Identifiable, Codable, Equatable {
     var mimeType: String = "application/octet-stream"
     var base64: String? = nil      // 图片随消息发给视觉模型
     var textContent: String? = nil // 文件文本注入
-    var note: String? = nil        // 视频等占位说明
-    var previewPath: String? = nil // 本地预览文件路径（视频），不发送内容
+    var note: String? = nil        // 内容说明（抽帧数/转写/无法识别原因）
+    var previewPath: String? = nil // 本地预览文件路径（视频）
+    /// 视频关键帧 / 扫描 PDF 页图（JPEG base64），随消息走视觉通道发送
+    var frameBase64s: [String] = []
+    /// 音频/视频音轨本机转写文本，随消息发送
+    var transcript: String? = nil
+    var durationSeconds: Double? = nil
+    /// 原文件在 Documents/AIWorkspace 内的相对路径（仅本地直接显示，
+    /// 不随消息发送给模型）；旧附件无此字段。
+    var storedRelativePath: String? = nil
+    /// 原文件字节数（文件卡显示用）；旧附件无此字段。
+    var byteCount: Int? = nil
+
+    /// 全部要发给视觉模型的图片 base64（单图 + 帧图/页图）
+    var visualBase64s: [String] {
+        (base64.map { [$0] } ?? []) + frameBase64s
+    }
+
+    /// 视觉图 base64 字符总量（附件总量上限检查用）
+    var visualBase64Chars: Int {
+        (base64?.count ?? 0) + frameBase64s.reduce(0) { $0 + $1.count }
+    }
+
+    init(id: UUID = UUID(), kind: Kind, name: String,
+         mimeType: String = "application/octet-stream",
+         base64: String? = nil, textContent: String? = nil,
+         note: String? = nil, previewPath: String? = nil,
+         frameBase64s: [String] = [], transcript: String? = nil,
+         durationSeconds: Double? = nil,
+         storedRelativePath: String? = nil, byteCount: Int? = nil) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.mimeType = mimeType
+        self.base64 = base64
+        self.textContent = textContent
+        self.note = note
+        self.previewPath = previewPath
+        self.frameBase64s = frameBase64s
+        self.transcript = transcript
+        self.durationSeconds = durationSeconds
+        self.storedRelativePath = storedRelativePath
+        self.byteCount = byteCount
+    }
+
+    // 旧 JSON 无 frameBase64s/transcript/durationSeconds 字段，解码给默认值
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decode(Kind.self, forKey: .kind)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        mimeType = try c.decodeIfPresent(String.self, forKey: .mimeType)
+            ?? "application/octet-stream"
+        base64 = try c.decodeIfPresent(String.self, forKey: .base64)
+        textContent = try c.decodeIfPresent(String.self, forKey: .textContent)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        previewPath = try c.decodeIfPresent(String.self, forKey: .previewPath)
+        frameBase64s = try c.decodeIfPresent([String].self, forKey: .frameBase64s) ?? []
+        transcript = try c.decodeIfPresent(String.self, forKey: .transcript)
+        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        storedRelativePath = try c.decodeIfPresent(String.self,
+                                                   forKey: .storedRelativePath)
+        byteCount = try c.decodeIfPresent(Int.self, forKey: .byteCount)
+    }
 }
 
 struct AIMessage: Identifiable, Codable, Equatable {
@@ -509,6 +846,12 @@ struct AIConversation: Identifiable, Codable, Equatable {
     var serverName: String? = nil
     /// 本对话记忆开关（/memory），默认开：关时不读取也不写入记忆库
     var memoryEnabled: Bool = true
+    /// MCP 工具模式（会话级锁定）：新聊天默认关（正常聊天模式，不拉
+    /// MCP 工具）；显式调用需 MCP 的技能（如 /call-muse）且 fetch
+    /// 成功拿到工具后才置 true（失败不锁），本会话后续普通消息也
+    /// 继续加载 MCP 工具；新聊天与 /clear 后恢复 false。旧数据无
+    /// 此字段，解码为 false。
+    var mcpToolModeEnabled: Bool = false
     /// 聊天历史置顶：置顶聊天在所属分类内排最前。旧数据无此字段，解码为 false。
     var isPinned: Bool = false
     var pinnedAt: Date? = nil
@@ -546,6 +889,7 @@ extension AIConversation {
         serverID = try c.decodeIfPresent(UUID.self, forKey: .serverID)
         serverName = try c.decodeIfPresent(String.self, forKey: .serverName)
         memoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .memoryEnabled) ?? false
+        mcpToolModeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .mcpToolModeEnabled)) ?? false
         isPinned = (try? c.decodeIfPresent(Bool.self, forKey: .isPinned)) ?? false
         pinnedAt = try c.decodeIfPresent(Date.self, forKey: .pinnedAt)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()

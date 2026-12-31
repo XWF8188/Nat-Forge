@@ -337,6 +337,72 @@ enum AIMCPLogic {
                              resolved: [AIMCPResolvedTool]) -> [AIMCPResolvedTool] {
         planMode ? [] : resolved
     }
+
+    /// 技能是否需要 MCP 工具：显式斜杠调用该技能时才加载 MCP，
+    /// 普通消息不做关键词猜测。判定标记（大小写不敏感，查
+    /// name/description/instructions）：
+    /// - "mcp"：技能指令直接写明用 MCP 工具（如 mcp_ 前缀工具名）；
+    /// - "surge"：Surge 类技能经 Surge 的 MCP 服务器调用；
+    /// - "muse"：呼叫 Muse 类技能（call-muse）经 MCP 转交；
+    /// - "send_task_to_muse"/"check_task_result"：Muse 联动桥
+    ///   工具名，写明即需 MCP。
+    /// 前三个标记按词边界匹配：前后紧贴英文字母不命中（museum、
+    /// surgeon 类普通词不误触发），下划线/连字符/空格/中文视为
+    /// 边界（mcp_ 前缀、send_task_to_muse、call-muse 仍命中）。
+    /// 纯中文且不写明 MCP/Surge/Muse 的技能不触发——技能指令
+    /// 写明才加载，名实可预期。不含标记的技能（如 skill-creator、
+    /// 写作类）调用时不拉 MCP，避免被拉取失败警告打扰。
+    static let skillMCPMarkers = ["mcp", "surge", "muse"]
+    static let skillMCPToolNames = ["send_task_to_muse", "check_task_result"]
+
+    static func skillRequiresMCP(_ skill: AISkill) -> Bool {
+        let text = (skill.name + "\n" + skill.description + "\n"
+            + skill.instructions).lowercased()
+        if skillMCPToolNames.contains(where: { text.contains($0) }) {
+            return true
+        }
+        return skillMCPMarkers.contains { containsWordBounded($0, in: text) }
+    }
+
+    /// 标记在文本中出现且前后不紧贴英文字母（a-z，文本已小写）。
+    static func containsWordBounded(_ marker: String, in text: String) -> Bool {
+        var searchStart = text.startIndex
+        while let range = text.range(of: marker, range: searchStart..<text.endIndex) {
+            let beforeOK = range.lowerBound == text.startIndex
+                || !isASCIILetter(text[text.index(before: range.lowerBound)])
+            let afterOK = range.upperBound == text.endIndex
+                || !isASCIILetter(text[range.upperBound])
+            if beforeOK && afterOK { return true }
+            searchStart = text.index(after: range.lowerBound)
+        }
+        return false
+    }
+
+    private static func isASCIILetter(_ character: Character) -> Bool {
+        character.isASCII && character.isLetter
+    }
+
+    /// 本轮是否加载（fetch）MCP 工具：正常聊天模式（会话未锁定
+    /// 工具模式且本轮不是需 MCP 的技能调用）绝不拉；技能调用轮
+    /// 拉，fetch 成功才锁定（见 nextToolMode），锁定后普通轮继续
+    /// 拉；Plan 模式永不拉（退出 Plan 后若会话已锁定则恢复拉）；
+    /// 无已启用服务器不拉。
+    static func shouldLoadMCP(planMode: Bool, toolModeEnabled: Bool,
+                              skillRequiresMCP: Bool,
+                              hasEnabledServers: Bool) -> Bool {
+        guard !planMode, hasEnabledServers else { return false }
+        return toolModeEnabled || skillRequiresMCP
+    }
+
+    /// 技能调用后的会话工具模式：成功才锁——本轮是需 MCP 的技能
+    /// 调用且 fetch 至少拿到一个可用工具时才锁定开启；无已启用
+    /// 服务器、全部 fetch 失败或工具为空不锁定，用户下次再调用
+    /// 技能重试。已锁定保持开启，后续轮 fetch 失败不自动解锁
+    /// （本聊天保持工具模式）；普通技能/普通消息不改变模式。
+    static func nextToolMode(current: Bool, skillInvoked: Bool,
+                             fetchSucceededWithTools: Bool) -> Bool {
+        current || (skillInvoked && fetchSucceededWithTools)
+    }
 }
 
 // MARK: - JSON-RPC 2.0 编解码（纯逻辑，可单测）

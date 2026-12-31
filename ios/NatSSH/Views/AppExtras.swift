@@ -294,7 +294,7 @@ enum L10n {
         "auth.cancelled": ["已取消验证", "已取消驗證", "Authentication cancelled", "認証をキャンセルしました", "인증이 취소되었습니다", "Authentifizierung abgebrochen", "Authentification annulée", "Autenticación cancelada"],
         "auth.lockout": ["面容已锁定，请用设备密码解锁", "面容已鎖定，請用裝置密碼解鎖", "Face ID is locked; unlock with your device passcode", "Face ID がロックされています。デバイスパスコードで解除してください", "Face ID가 잠겼습니다. 기기 암호로 잠금을 해제하세요", "Face ID ist gesperrt; bitte mit Gerätecode entsperren", "Face ID est verrouillé ; déverrouillez avec le code de l’appareil", "Face ID está bloqueado; desbloquea con el código del dispositivo"],
 
-        "settings.storage": ["存储", "儲存空間", "Storage", "ストレージ", "저장 공간", "Speicher", "Stockage", "Almacenamiento"],
+        "settings.storage": ["缓存数据", "快取資料", "Storage", "ストレージ", "저장 공간", "Speicher", "Stockage", "Almacenamiento"],
         "settings.expandSection": ["点按展开", "點按展開", "Tap to expand", "タップして展開", "탭하여 펼치기", "Tippen zum Ausklappen", "Toucher pour déplier", "Toca para expandir"],
         "settings.collapseSection": ["点按折叠", "點按折疊", "Tap to collapse", "タップして折りたたむ", "탭하여 접기", "Tippen zum Einklappen", "Toucher pour replier", "Toca para contraer"],
         "cache.total": ["缓存占用", "快取佔用", "Cache size", "キャッシュ使用量", "캐시 사용량", "Cache-Größe", "Taille du cache", "Tamaño de la caché"],
