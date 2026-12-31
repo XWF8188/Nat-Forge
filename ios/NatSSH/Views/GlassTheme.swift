@@ -244,15 +244,15 @@ extension View {
     /// 页面骨架：固定光晕背景 + 内容滚动，导航栏透明让玻璃工具栏自己呈现。
     func glassPage() -> some View {
         ZStack {
-            // 不透明底 + 裁剪：TabView 三页常驻时背景光晕不透到相邻页，
-            // 切页/滚动不再重影叠加；观感与原背景一致
+            // 不透明底防三页常驻透影；渐变背景延伸到屏幕顶（状态栏+
+            // 标题区不断层），只裁内容防横向溢出重影，背景不裁剪
             GlassTheme.adaptive(light: "#E4EEF5", dark: "#06101A")
                 .ignoresSafeArea()
             GlassBackground()
-                .clipped()
+                .ignoresSafeArea()
             self
+                .clipped()
         }
-        .clipped()
         .toolbarBackground(.hidden, for: .navigationBar)
         .foregroundStyle(GlassTheme.readablePrimary)
     }
