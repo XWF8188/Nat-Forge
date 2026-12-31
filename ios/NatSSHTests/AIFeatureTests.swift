@@ -524,6 +524,15 @@ final class AIFeatureTests: XCTestCase {
         XCTAssertEqual(roundTrip.confirmMode, .everyTime)
     }
 
+    func testSensitivePathDetection() {
+        XCTAssertTrue(DangerCommandGuard.touchesSensitivePath("cat ~/.ssh/id_ed25519"))
+        XCTAssertTrue(DangerCommandGuard.touchesSensitivePath("cat /etc/shadow"))
+        XCTAssertTrue(DangerCommandGuard.touchesSensitivePath("ls /etc/tunnel-forge"))
+        XCTAssertTrue(DangerCommandGuard.touchesSensitivePath("grep -r password /etc/volto"))
+        XCTAssertFalse(DangerCommandGuard.touchesSensitivePath("df -h"))
+        XCTAssertFalse(DangerCommandGuard.touchesSensitivePath("cat /etc/hosts"))
+    }
+
     func testReadOnlyChainValidation() {
         XCTAssertTrue(DangerCommandGuard.isReadOnly("df -h; free -m; uptime"))
         XCTAssertTrue(DangerCommandGuard.isReadOnly("ps aux | grep nginx | head -20"))

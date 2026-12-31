@@ -652,7 +652,9 @@ final class AIChatEngine: ObservableObject {
         }
         let decision = AIConfirmPolicy.decide(
             mode: ai.settings.confirmMode,
-            isReadOnly: call.name == "inspect_server",
+            // inspect 免确认仅限非敏感路径；读私钥/节点存档等走普通确认
+            isReadOnly: call.name == "inspect_server"
+                && !DangerCommandGuard.touchesSensitivePath(command),
             isDestructive: AIDestructiveGuard.isDestructive(command),
             alreadyConfirmedThisTurn: confirmedThisTurn)
         if decision != .execute {

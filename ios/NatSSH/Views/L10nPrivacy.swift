@@ -172,14 +172,14 @@ extension L10n {
         ],
         "privacy.s7t": ["7. 备份与恢复", "7. 備份與還原", "7. Backup and restore", "7. バックアップと復元", "7. 백업 및 복원", "7. Sichern und Wiederherstellen", "7. Sauvegarde et restauration", "7. Copia de seguridad y restauración"],
         "privacy.s7a": [
-            "备份文件由你主动导出到你选择的位置。含凭据的备份使用你设置的密码加密；明文备份不含任何凭据。备份文件不上传到任何服务器，保管责任在你。",
-            "備份檔案由你主動匯出到你選擇的位置。含憑據的備份使用你設定的密碼加密；明文備份不含任何憑據。備份檔案不上傳到任何伺服器，保管責任在你。",
-            "Backup files are exported by you to a location you choose. Backups containing credentials are encrypted with a password you set; plaintext backups contain no credentials. Backup files are never uploaded to any server, and keeping them safe is your responsibility.",
-            "バックアップファイルはご自身で選んだ場所へ書き出します。認証情報を含むバックアップは設定したパスワードで暗号化され、平文バックアップには認証情報は含まれません。バックアップがサーバーへアップロードされることはなく、保管はご自身の責任です。",
-            "백업 파일은 본인이 선택한 위치로 내보냅니다. 자격 증명이 포함된 백업은 설정한 비밀번호로 암호화되고 평문 백업에는 자격 증명이 없습니다. 백업 파일은 어떤 서버에도 업로드되지 않으며 보관 책임은 본인에게 있습니다.",
-            "Sicherungsdateien exportierst du selbst an einen Ort deiner Wahl. Sicherungen mit Zugangsdaten sind mit einem von dir gesetzten Passwort verschlüsselt; Klartext-Sicherungen enthalten keine Zugangsdaten. Sicherungen werden nie auf einen Server hochgeladen, ihre Aufbewahrung liegt bei dir.",
-            "Les fichiers de sauvegarde sont exportés par vous vers l’emplacement de votre choix. Les sauvegardes contenant des identifiants sont chiffrées avec un mot de passe que vous définissez ; les sauvegardes en clair n’en contiennent aucun. Elles ne sont jamais téléversées vers un serveur et leur conservation vous incombe.",
-            "Los archivos de copia los exportas tú a la ubicación que elijas. Las copias con credenciales se cifran con una contraseña que defines; las copias en texto plano no contienen credenciales. Nunca se suben a ningún servidor y su custodia es tu responsabilidad."
+            "备份文件由你主动导出到你选择的位置。含凭据的备份使用你设置的密码加密；明文备份不含已存凭据（SSH/API/MCP），聊天与记忆正文按原文备份。备份文件不上传到任何服务器，保管责任在你。",
+            "備份檔案由你主動匯出到你選擇的位置。含憑據的備份使用你設定的密碼加密；明文備份不含已存憑據（SSH/API/MCP），聊天與記憶正文按原文備份。備份檔案不上傳到任何伺服器，保管責任在你。",
+            "Backup files are exported by you to a location you choose. Backups containing credentials are encrypted with a password you set; plaintext backups contain no stored credentials (SSH/API/MCP); chat and memory text is backed up verbatim. Backup files are never uploaded to any server, and keeping them safe is your responsibility.",
+            "バックアップファイルはご自身で選んだ場所へ書き出します。認証情報を含むバックアップは設定したパスワードで暗号化され、平文バックアップには保存済み認証情報（SSH/API/MCP）は含まれず、チャットとメモリ本文は原文のまま含まれます。バックアップがサーバーへアップロードされることはなく、保管はご自身の責任です。",
+            "백업 파일은 본인이 선택한 위치로 내보냅니다. 자격 증명이 포함된 백업은 설정한 비밀번호로 암호화되고 평문 백업에는 저장된 자격 증명(SSH/API/MCP)이 없으며 채팅과 메모리 본문은 원문 그대로 백업됩니다. 백업 파일은 어떤 서버에도 업로드되지 않으며 보관 책임은 본인에게 있습니다.",
+            "Sicherungsdateien exportierst du selbst an einen Ort deiner Wahl. Sicherungen mit Zugangsdaten sind mit einem von dir gesetzten Passwort verschlüsselt; Klartext-Sicherungen enthalten keine gespeicherten Zugangsdaten (SSH/API/MCP); Chat- und Gedächtnistext wird im Wortlaut gesichert. Sicherungen werden nie auf einen Server hochgeladen, ihre Aufbewahrung liegt bei dir.",
+            "Les fichiers de sauvegarde sont exportés par vous vers l’emplacement de votre choix. Les sauvegardes contenant des identifiants sont chiffrées avec un mot de passe que vous définissez ; les sauvegardes en clair ne contiennent aucun identifiant enregistré (SSH/API/MCP) ; le texte des chats et de la mémoire est sauvegardé tel quel. Elles ne sont jamais téléversées vers un serveur et leur conservation vous incombe.",
+            "Los archivos de copia los exportas tú a la ubicación que elijas. Las copias con credenciales se cifran con una contraseña que defines; las copias en texto plano no contienen credenciales guardadas (SSH/API/MCP); el texto de chats y memoria se copia tal cual. Nunca se suben a ningún servidor y su custodia es tu responsabilidad."
         ],
         "privacy.s8t": ["8. 跟踪与分析", "8. 追蹤與分析", "8. Tracking and analytics", "8. トラッキングと分析", "8. 추적 및 분석", "8. Tracking und Analyse", "8. Suivi et analytique", "8. Seguimiento y analítica"],
         "privacy.s8a": [

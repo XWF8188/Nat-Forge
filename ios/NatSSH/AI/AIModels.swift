@@ -1366,6 +1366,18 @@ enum DangerCommandGuard {
         }
     }
 
+    /// 敏感路径：inspect 读到这类路径必须走确认，不免确认回喂模型
+    /// （SSH 私钥、影子口令、节点存档/配置、凭据文件等）。
+    static func touchesSensitivePath(_ command: String) -> Bool {
+        let lowered = command.lowercased()
+        let markers = [".ssh", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+                       "/etc/shadow", "/etc/gshadow", ".env", "credentials",
+                       ".aws", ".gnupg", "/etc/tunnel-forge", "/etc/volto",
+                       "agsbx", "private_key", "privatekey", ".pem",
+                       "/root/.", "authorized_keys", "known_hosts"]
+        return markers.contains { lowered.contains($0) }
+    }
+
     /// 只读巡检命令（inspect_server 只允许这类，且免确认）。
     /// 收紧口径：env/curl/mount/date/hostname 这类能执行/能改状态的一律不在白名单；
     /// 前导环境赋值、重定向、命令替换、写参数（-o/-K/--vacuum 等）一律不算只读；

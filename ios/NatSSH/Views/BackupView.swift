@@ -643,7 +643,10 @@ enum BackupService {
                 && category(forKey: key).map(categories.contains) == true {
                 defaults.removeObject(forKey: key)
             }
-            for (key, b64) in payload.defaults {
+            // defaults 写入同样按选中类别过滤：受保护/未选类别绝不写入，
+            // 否则删除保护被绕过（MCP 同 ID 换 URL 还会继承旧 token）
+            for (key, b64) in payload.defaults
+            where category(forKey: key).map(categories.contains) == true {
                 guard let raw = Data(base64Encoded: b64),
                       let value = try? PropertyListSerialization.propertyList(
                           from: raw, options: [], format: nil)
@@ -773,7 +776,7 @@ struct BackupSettingsSection: View {
     @State private var busy = false
 
     var body: some View {
-        GlassCard(title: L10n.t("backup.title", language), collapseKey: "backup", defaultExpanded: false) {
+        GlassCard(title: L10n.t("backup.title", language), shadow: false, collapseKey: "backup", defaultExpanded: false) {
             Text(L10n.t("backup.includes", language))
                 .font(.subheadline.bold())
             VStack(alignment: .leading, spacing: 2) {

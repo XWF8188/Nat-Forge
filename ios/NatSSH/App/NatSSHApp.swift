@@ -59,6 +59,16 @@ struct NatSSHApp: App {
                 lockManager.handleScenePhase(phase)
             }
             .onChange(of: lockManager.isLocked) { _, locked in
+                if locked {
+                    // 锁定层盖不住已呈现的 sheet/fullScreenCover（独立层级），
+                    // 锁定时先 dismiss 全部已呈现页，防锁定后内容仍可见
+                    for scene in UIApplication.shared.connectedScenes {
+                        guard let windowScene = scene as? UIWindowScene else { continue }
+                        for window in windowScene.windows {
+                            window.rootViewController?.dismiss(animated: false)
+                        }
+                    }
+                }
                 if !locked, pendingBackupOpen {
                     pendingBackupOpen = false
                     NotificationCenter.default.post(

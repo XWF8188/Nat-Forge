@@ -139,8 +139,16 @@ final class ServerStore: ObservableObject {
     func reloadFromDefaults() { load() }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let decoded = try? JSONDecoder().decode([ServerProfile].self, from: data) else {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else {
+            servers = []
+            return
+        }
+        guard let decoded = try? JSONDecoder().decode([ServerProfile].self, from: data) else {
+            // 解码失败：原始数据备份保全并报错，不静默当空表；
+            // save() 同样被拦，旧数据不会被空表覆盖
+            UserDefaults.standard.set(data, forKey: defaultsKey + ".corrupt-backup")
+            AppLog.record(.app, .error, operation: "app.exception",
+                          success: false, errorCode: "serversDecodeFailed")
             servers = []
             return
         }
@@ -148,6 +156,13 @@ final class ServerStore: ObservableObject {
     }
 
     private func save() {
+        if let existing = UserDefaults.standard.data(forKey: defaultsKey),
+           (try? JSONDecoder().decode([ServerProfile].self, from: existing)) == nil {
+            UserDefaults.standard.set(existing, forKey: defaultsKey + ".corrupt-backup")
+            AppLog.record(.app, .error, operation: "app.exception",
+                          success: false, errorCode: "serversSaveBlocked")
+            return
+        }
         guard let data = try? JSONEncoder().encode(servers) else { return }
         UserDefaults.standard.set(data, forKey: defaultsKey)
     }
