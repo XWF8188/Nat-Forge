@@ -1,11 +1,11 @@
-// 生成器命令拼接自测：从 site/index.html 抽取 generator-logic 段在 node 里验证。
+// 生成器命令拼接自测：从 site/generator.html 抽取 generator-logic 段在 node 里验证。
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
-const html = fs.readFileSync(path.join(__dirname, "..", "site", "index.html"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "..", "site", "generator.html"), "utf8");
 const m = html.match(/\/\* === generator-logic-start[\s\S]*?=== generator-logic-end === \*\//);
-assert(m, "index.html 里找不到 generator-logic 段");
+assert(m, "generator.html 里找不到 generator-logic 段");
 const { buildCommand, buildUninstallCommand, buildInfoCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS } = new Function(
   m[0] + "\nreturn { buildCommand, buildUninstallCommand, buildInfoCommand, shellQuote, randomUuid, PROTOCOL_GROUPS, PROTOCOLS };"
 )();

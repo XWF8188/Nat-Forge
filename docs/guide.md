@@ -67,7 +67,7 @@ VLESS-WS 选**临时隧道**的跳过这一步：不用 Cloudflare 账号、不�
 
 ## 第二步：打开生成器填参数
 
-打开 https://nat.weibreeze.com/ ，选协议标签。
+打开 https://nat.weibreeze.com/generator.html ，选协议标签。
 
 VLESS 逐项：
 

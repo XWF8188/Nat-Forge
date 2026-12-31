@@ -15,7 +15,7 @@
 网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
 不用在电脑装任何依赖，不用把 SSH 密码交给任何人。
 
-**生成器：https://nat.weibreeze.com/**
+**介绍站：https://nat.weibreeze.com/ · 生成器：https://nat.weibreeze.com/generator.html**
 新手先看 [docs/guide.md](docs/guide.md) 详细教程。
 
 ## NatSSH（iOS App）
