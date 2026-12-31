@@ -87,7 +87,7 @@ enum L10n {
         "about.homepage": ["项目主页", "專案主頁", "Project homepage", "プロジェクトホームページ", "프로젝트 홈페이지", "Projekt-Homepage", "Page du projet", "Página del proyecto"],
         "about.acknowledgements": ["致谢", "致謝", "Acknowledgements", "謝辞", "감사의 글", "Danksagung", "Remerciements", "Agradecimientos"],
         "about.ackBody": [
-            "节点脚本来自 Nat-Forge 项目（与站点生成器同一套），部署时从其仓库实时拉取。MIT 许可证，最低 iOS 26.0。生成器：https://nat.weibreeze.com",
+            "节点脚本来自 Nat-Forge 项目，部署时从其仓库实时拉取。MIT 许可证，最低 iOS 26.0。介绍站：https://nat.weibreeze.com",
             "節點腳本來自 Nat-Forge 專案（與站點產生器同一套），部署時從其倉庫即時拉取。MIT 授權條款，最低 iOS 26.0。產生器：https://nat.weibreeze.com",
             "Node scripts come from the Nat-Forge project (the same set as the web generator) and are fetched live from its repository at deploy time. MIT license, iOS 26.0 or later. Generator: https://nat.weibreeze.com",
             "ノードスクリプトは Nat-Forge プロジェクトのもので、デプロイ時にリポジトリから取得します。MIT ライセンス、iOS 26.0 以降。",
