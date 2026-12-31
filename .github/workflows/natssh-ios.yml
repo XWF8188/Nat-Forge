@@ -50,7 +50,11 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/NatSSH.xcarchive/Products/Applications/*.app Payload/
-          zip -r NatSSH-v1.0.0-unsigned.ipa Payload
+          APP=$(basename Payload/*.app)
+          # Put the main Info.plist at the front: some signers only shallow-scan
+          # local ZIP headers and miss it when it is stored after the executable.
+          zip -qr NatSSH-v1.0.0-unsigned.ipa Payload "Payload/$APP" "Payload/$APP/Info.plist" "Payload/$APP/PkgInfo"
+          zip -qr NatSSH-v1.0.0-unsigned.ipa Payload -x "Payload/$APP/Info.plist" "Payload/$APP/PkgInfo"
           ls -lh NatSSH-v1.0.0-unsigned.ipa
 
       - name: Upload IPA artifact
