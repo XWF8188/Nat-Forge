@@ -152,7 +152,6 @@ struct RunLogView: View {
             Text(L10n.tf("log.linksTitle", language, links.count))
                 .font(.subheadline.bold())
             ScrollView {
-                GlassEffectContainer(spacing: 8) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(links, id: \.self) { link in
                         Button {
@@ -161,17 +160,17 @@ struct RunLogView: View {
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "doc.on.doc")
                                     .font(.caption)
-                                    .foregroundStyle(GlassTheme.accent)
+                                    .foregroundStyle(Color(red: 0.45, green: 0.75, blue: 1.0))
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(LinkExtractor.annotate(link))
                                         .font(.caption.bold())
-                                        .foregroundStyle(GlassTheme.accent)
+                                        .foregroundStyle(Color(red: 0.45, green: 0.75, blue: 1.0))
                                         .multilineTextAlignment(.leading)
                                     Text(link)
                                         .font(.system(.caption, design: .monospaced))
                                         .multilineTextAlignment(.leading)
                                         .fixedSize(horizontal: false, vertical: true)
-                                        .foregroundStyle(.primary)
+                                        .foregroundStyle(Color.white.opacity(0.92))
                                 }
                                 Spacer(minLength: 0)
                             }
@@ -181,9 +180,18 @@ struct RunLogView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .themedGlassCard(cornerRadius: 16, shadow: false)
+                        // 实底卡（与日志区一致的深色）：双层玻璃
+                        // （GlassEffectContainer + themedGlassCard）真机上
+                        // 内容不渲染、卡片高度撑大，改实底保可读。
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(red: 0.04, green: 0.05, blue: 0.09))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        )
                     }
-                }
                 }
             }
             .frame(maxHeight: linksMaxHeight)
