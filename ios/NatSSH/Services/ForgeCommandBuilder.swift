@@ -163,7 +163,7 @@ enum NodeLineExtractor {
     static func extract(from text: String) -> [String] {
         var found: [String] = []
         var seen = Set<String>()
-        for rawLine in text.split(separator: "\n") {
+        for rawLine in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
             if let surge = surgeLine(line) {
@@ -210,7 +210,7 @@ enum NodeLineExtractor {
             guard let hit = best else { break }
             var end = hit.range.upperBound
             while end < line.endIndex,
-                  !" \t\r\n\"'<>".contains(line[end]) {
+                  !" \t\r\n<>".contains(line[end]) {
                 end = line.index(after: end)
             }
             var link = String(line[hit.range.lowerBound..<end])
