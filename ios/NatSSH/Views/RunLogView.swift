@@ -210,9 +210,9 @@ struct RunLogView: View {
                     statusMessage = links.isEmpty
                         ? L10n.t("log.done", language)
                         : L10n.t("log.doneLinks", language)
-                case .failed(let message, _):
+                case .failed(let message, _, let exitCode):
                     isRunning = false
-                    if logText.contains("ALREADY_EXISTS") {
+                    if AlreadyInstalledDetector.isAlreadyInstalled(log: logText, exitCode: exitCode) {
                         // 已装过是防重复的预期结果，不是故障：中性提示，
                         // 不红字误报，免得用户误卸载正常实例
                         alreadyExists = true

@@ -64,4 +64,34 @@ final class NodeLineExtractorTests: XCTestCase {
             NodeLineExtractor.annotate("tuic://u:p@host:443#韩国-TUIC"),
             "tuic · 韩国-TUIC")
     }
+
+    func testCRLFExtraction() {
+        // CRLF 日志：行尾 \r 必须剥掉，Surge 行与链接都不带 \r
+        let log = "韩国-MASQUE = masque, 203.0.113.10, 55135, password=p1\r\n"
+            + "tuic://u1:p4@203.0.113.10:55138?congestion_control=bbr#韩国-TUIC\r\n"
+            + "  韩国-AnyTLS = anytls, 203.0.113.10, 55139, password=p5\r\n"
+        let lines = NodeLineExtractor.extract(from: log)
+        XCTAssertEqual(lines.count, 3)
+        XCTAssertTrue(lines.allSatisfy { !$0.contains("\r") })
+        XCTAssertEqual(NodeLineExtractor.annotate(lines[0]), "masque · 韩国-MASQUE")
+    }
+
+    func testAlreadyInstalledDetector() {
+        // 结构化标记行 + 退出码 3 双条件才算已装过
+        XCTAssertTrue(AlreadyInstalledDetector.isAlreadyInstalled(
+            log: "[已连接]\nERROR ALREADY_EXISTS /etc/volto/config.toml（已有实例）\n",
+            exitCode: 3))
+        XCTAssertTrue(AlreadyInstalledDetector.isAlreadyInstalled(
+            log: "ERROR ALREADY_EXISTS\r\n", exitCode: 3))
+        // 子串出现在任意位置不触发
+        XCTAssertFalse(AlreadyInstalledDetector.isAlreadyInstalled(
+            log: "节点名 ALREADY_EXISTS-01 = masque, 203.0.113.10\n", exitCode: 3))
+        XCTAssertFalse(AlreadyInstalledDetector.isAlreadyInstalled(
+            log: "说明：ERROR ALREADY_EXISTS 表示已装过\n", exitCode: 3))
+        // 退出码不是 3 不触发
+        XCTAssertFalse(AlreadyInstalledDetector.isAlreadyInstalled(
+            log: "ERROR ALREADY_EXISTS /etc/volto/config.toml\n", exitCode: 1))
+        XCTAssertFalse(AlreadyInstalledDetector.isAlreadyInstalled(
+            log: "ERROR ALREADY_EXISTS /etc/volto/config.toml\n", exitCode: nil))
+    }
 }

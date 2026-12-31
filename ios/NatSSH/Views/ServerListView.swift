@@ -9,11 +9,33 @@ struct ServerListView: View {
     @State private var isAdding = false
     @State private var pendingDelete: ServerProfile?
     @State private var isReordering = false
+    @State private var confirmResetCorrupt = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: GlassTheme.cardSpacing) {
+                    if store.corruptionBlocked {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("服务器数据损坏，已停写保全原始数据。新增/修改/删除不会保存，请先导出原始数据或重置。",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(GlassTheme.statusRed)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 12) {
+                                ShareLink(item: store.corruptRawDataText()) {
+                                    Label("导出原始数据", systemImage: "square.and.arrow.up")
+                                }
+                                Button("重置服务器表", role: .destructive) {
+                                    confirmResetCorrupt = true
+                                }
+                            }
+                            .font(.footnote)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .themedGlassCard(cornerRadius: 16, shadow: false)
+                    }
                     if store.servers.isEmpty {
                         emptyState
                             .padding(.top, 32)
@@ -60,6 +82,21 @@ struct ServerListView: View {
                         Image(systemName: "plus")
                     }
                 }
+            }
+            .alert("未保存", isPresented: Binding(
+                get: { store.unsavedNotice != nil },
+                set: { if !$0 { store.unsavedNotice = nil } }
+            )) {
+                Button("知道了", role: .cancel) { store.unsavedNotice = nil }
+            } message: {
+                Text(store.unsavedNotice ?? "")
+            }
+            .confirmationDialog("重置服务器表？", isPresented: $confirmResetCorrupt,
+                                titleVisibility: .visible) {
+                Button("重置", role: .destructive) { store.resetCorruptedServers() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("只清损坏的当前数据解封，原始数据仍保留在备份中。重置后服务器列表为空，需重新添加。")
             }
             .sheet(isPresented: $isAdding) {
                 ServerEditView(server: ServerProfile(), isNew: true)

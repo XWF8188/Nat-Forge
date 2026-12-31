@@ -30,6 +30,8 @@ struct DeployView: View {
     @State private var runRequest: RunRequest?
     @State private var copiedPreview = false
     @State private var errorMessage: String?
+    @State private var presetCorrupt = false
+    @State private var confirmResetPreset = false
 
     init(server: ServerProfile, scrollSensor: TabBarScrollSensor) {
         self.server = server
@@ -49,6 +51,26 @@ struct DeployView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: GlassTheme.cardSpacing) {
+                if presetCorrupt {
+                    GlassCard(shadow: false) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("本台部署预设数据损坏，坏键已停写保全，参数修改可能未保存。请先导出原始数据或重置坏键。",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(GlassTheme.statusRed)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 12) {
+                                ShareLink(item: ForgePresetStore.corruptRawDataText(server: server)) {
+                                    Label("导出原始数据", systemImage: "square.and.arrow.up")
+                                }
+                                Button("重置坏键", role: .destructive) {
+                                    confirmResetPreset = true
+                                }
+                            }
+                            .font(.footnote)
+                        }
+                    }
+                }
                 serverCard
                 statusCard
                 protocolCard
@@ -72,12 +94,15 @@ struct DeployView: View {
         .onChange(of: config) { _, newValue in
             // 页面状态还没按本台服务器载入时不保存，防止复用的旧状态串写到新服务器
             guard loadedServerID == server.id else { return }
-            ForgePresetStore.save(newValue, server: server)
+            if !ForgePresetStore.save(newValue, server: server) {
+                presetCorrupt = true
+                errorMessage = "预设数据损坏，本次参数修改未保存。请先导出原始数据或重置坏键。"
+            }
         }
         .onDisappear {
             scrollSensor.reset(expanded: scrollSensor.expanded)
             guard loadedServerID == server.id else { return }
-            ForgePresetStore.save(config, server: server)
+            _ = ForgePresetStore.save(config, server: server)
         }
         .onAppear {
             scrollSensor.reset(expanded: scrollSensor.expanded)
@@ -86,11 +111,23 @@ struct DeployView: View {
             loaded.applyServerDefaultNames(serverName: server.displayName)
             loaded.fillGeneratedFields(for: loaded.selectedProtocol)
             config = loaded
+            presetCorrupt = ForgePresetStore.hasCorruption(server: server)
             loadedServerID = server.id
         }
         .fullScreenCover(item: $runRequest) { request in
             RunLogView(server: server, title: request.title,
                        command: request.command, secretToken: request.secretToken)
+        }
+        .confirmationDialog("重置损坏的预设键？", isPresented: $confirmResetPreset,
+                            titleVisibility: .visible) {
+            Button("重置坏键", role: .destructive) {
+                ForgePresetStore.resetCorrupted(server: server)
+                presetCorrupt = ForgePresetStore.hasCorruption(server: server)
+                if !presetCorrupt { errorMessage = nil }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只清损坏的键解封，原始数据仍保留在备份中，好键不动。")
         }
         .confirmationDialog(L10n.t("deploy.resetTitle", language),
                             isPresented: $confirmResetParams, titleVisibility: .visible) {

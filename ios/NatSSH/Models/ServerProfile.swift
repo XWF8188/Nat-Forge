@@ -65,19 +65,45 @@ extension ServerProfile: Codable {
 @MainActor
 final class ServerStore: ObservableObject {
     @Published private(set) var servers: [ServerProfile] = []
+    /// 服务器表解码失败被停写：界面须可见提示+导出/重置入口，不静默。
+    @Published private(set) var corruptionBlocked = false
+    /// 停写状态下做新增/修改/删除时明说未保存（不假装成功）。
+    @Published var unsavedNotice: String?
 
     private let defaultsKey = "servers.v1"
+    static let blockedNotice = "服务器数据损坏已停写，本次操作未保存。请先导出原始数据或重置后再操作。"
+
+    /// 导出损坏的原始数据（备份键优先），供人工恢复。
+    func corruptRawDataText() -> String {
+        let data = UserDefaults.standard.data(forKey: defaultsKey + ".corrupt-backup")
+            ?? UserDefaults.standard.data(forKey: defaultsKey)
+        guard let data else { return "" }
+        return String(data: data, encoding: .utf8) ?? data.base64EncodedString()
+    }
+
+    /// 重置损坏的服务器表：原始数据保留在 .corrupt-backup，只清当前键解封。
+    func resetCorruptedServers() {
+        if let data = UserDefaults.standard.data(forKey: defaultsKey) {
+            UserDefaults.standard.set(data, forKey: defaultsKey + ".corrupt-backup")
+        }
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+        servers = []
+        corruptionBlocked = false
+        unsavedNotice = nil
+    }
 
     init() {
         load()
     }
 
     func add(_ server: ServerProfile) {
+        guard !corruptionBlocked else { unsavedNotice = Self.blockedNotice; return }
         servers.append(server)
         save()
     }
 
     func update(_ server: ServerProfile) {
+        guard !corruptionBlocked else { unsavedNotice = Self.blockedNotice; return }
         guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
         let old = servers[index]
         servers[index] = server
@@ -109,6 +135,7 @@ final class ServerStore: ObservableObject {
 
     /// 主页排序：把服务器上移/下移一位并持久化
     func move(_ server: ServerProfile, by offset: Int) {
+        guard !corruptionBlocked else { unsavedNotice = Self.blockedNotice; return }
         guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
         let target = index + offset
         guard servers.indices.contains(target) else { return }
@@ -117,6 +144,7 @@ final class ServerStore: ObservableObject {
     }
 
     func delete(_ server: ServerProfile) {
+        guard !corruptionBlocked else { unsavedNotice = Self.blockedNotice; return }
         // 以已存条目为准清理：编辑页草稿的地址可能已改未存，
         // 按草稿删会漏掉旧地址的预设/指纹
         let stored = servers.first { $0.id == server.id } ?? server
@@ -141,6 +169,7 @@ final class ServerStore: ObservableObject {
     private func load() {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey) else {
             servers = []
+            corruptionBlocked = false
             return
         }
         guard let decoded = try? JSONDecoder().decode([ServerProfile].self, from: data) else {
@@ -150,8 +179,10 @@ final class ServerStore: ObservableObject {
             AppLog.record(.app, .error, operation: "app.exception",
                           success: false, errorCode: "serversDecodeFailed")
             servers = []
+            corruptionBlocked = true
             return
         }
+        corruptionBlocked = false
         servers = decoded
     }
 
@@ -161,6 +192,8 @@ final class ServerStore: ObservableObject {
             UserDefaults.standard.set(existing, forKey: defaultsKey + ".corrupt-backup")
             AppLog.record(.app, .error, operation: "app.exception",
                           success: false, errorCode: "serversSaveBlocked")
+            corruptionBlocked = true
+            unsavedNotice = Self.blockedNotice
             return
         }
         guard let data = try? JSONEncoder().encode(servers) else { return }

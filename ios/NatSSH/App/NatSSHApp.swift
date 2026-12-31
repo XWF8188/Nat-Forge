@@ -60,14 +60,12 @@ struct NatSSHApp: App {
             }
             .onChange(of: lockManager.isLocked) { _, locked in
                 if locked {
-                    // 锁定层盖不住已呈现的 sheet/fullScreenCover（独立层级），
-                    // 锁定时先 dismiss 全部已呈现页，防锁定后内容仍可见
-                    for scene in UIApplication.shared.connectedScenes {
-                        guard let windowScene = scene as? UIWindowScene else { continue }
-                        for window in windowScene.windows {
-                            window.rootViewController?.dismiss(animated: false)
-                        }
-                    }
+                    // 锁定层盖不住已呈现的 sheet/fullScreenCover（独立层级）：
+                    // 用独立高层级 window 覆盖，不 dismiss 任何页面，
+                    // 运行中的部署/查看日志页保留，解锁后原样继续看。
+                    LockCoverWindow.show(lockManager: lockManager)
+                } else {
+                    LockCoverWindow.hide()
                 }
                 if !locked, pendingBackupOpen {
                     pendingBackupOpen = false
@@ -105,5 +103,31 @@ struct NatSSHApp: App {
                 }
             }
         }
+    }
+}
+
+
+/// 面容锁定独立覆盖窗口：层级高于 sheet/fullScreenCover，
+/// 锁定只遮盖不关闭页面，运行日志不丢；解锁即撤下。
+/// 静态实现，真机待验（面容弹窗与覆盖窗的层级关系）。
+@MainActor
+enum LockCoverWindow {
+    private static var window: UIWindow?
+
+    static func show(lockManager: AppLockManager) {
+        guard window == nil,
+              let scene = UIApplication.shared.connectedScenes
+                  .compactMap({ $0 as? UIWindowScene }).first else { return }
+        let cover = UIWindow(windowScene: scene)
+        cover.windowLevel = .alert + 1
+        cover.rootViewController = UIHostingController(
+            rootView: AppLockView(lockManager: lockManager))
+        cover.isHidden = false
+        window = cover
+    }
+
+    static func hide() {
+        window?.isHidden = true
+        window = nil
     }
 }

@@ -170,7 +170,7 @@ enum SSHRunEvent {
     case log(String)          // 一段原始输出（可能不以换行结尾）
     case notice(String)       // App 自己的提示，如 host key 指纹
     case finished             // 命令正常结束（退出码 0）
-    case failed(String, SSHFailureKind = .other)  // 大白话错误+分类
+    case failed(String, SSHFailureKind = .other, exitCode: Int? = nil)  // 大白话错误+分类+命令退出码
 }
 
 /// 流式增量 UTF-8 解码：SSH 分块可能把一个多字节字符劈在两块之间，
@@ -423,7 +423,7 @@ enum SSHService {
                         for: error, delegate: delegate, server: server,
                         authDelegate: authDelegate, keyProblem: keyProblem,
                         connectTimeoutSeconds: connectTimeoutSeconds)
-                    continuation.yield(.failed(failure.message, failure.kind))
+                    continuation.yield(.failed(failure.message, failure.kind, exitCode: failure.exitCode))
                 }
 
                 if let client {
@@ -633,7 +633,7 @@ enum SSHService {
                                        connectTimeoutSeconds: 5) {
                     switch event {
                     case .log(let text): output += text
-                    case .failed(let message, let kind):
+                    case .failed(let message, let kind, _):
                         throw StatusError(message: message, kind: kind)
                     case .notice, .finished: break
                     }
@@ -667,15 +667,15 @@ enum SSHService {
     static func failureInfo(for error: Error, delegate: TOFUHostKeyDelegate, server: ServerProfile,
                             authDelegate: SSHFallbackAuthDelegate? = nil,
                             keyProblem: String? = nil,
-                            connectTimeoutSeconds: Int = 20) -> (message: String, kind: SSHFailureKind) {
+                            connectTimeoutSeconds: Int = 20) -> (message: String, kind: SSHFailureKind, exitCode: Int?) {
         if case .mismatched(let stored, let presented) = delegate.outcome {
-            return (L10n.cf("svc.fingerprintChanged", stored, presented), .other)
+            return (L10n.cf("svc.fingerprintChanged", stored, presented), .other, nil)
         }
         if error is HostKeyMismatchError {
-            return (L10n.c("svc.fingerprintMismatch"), .other)
+            return (L10n.c("svc.fingerprintMismatch"), .other, nil)
         }
         if let failed = error as? SSHClient.CommandFailed {
-            return (L10n.cf("svc.commandExitCode", failed.exitCode), .other)
+            return (L10n.cf("svc.commandExitCode", failed.exitCode), .other, Int(failed.exitCode))
         }
 
         let text = String(describing: error).lowercased()
@@ -683,19 +683,19 @@ enum SSHService {
         // 以前「试过登录 + 错误里带 failed」就报认证失败，
         // 通道打开失败、命令执行失败等登录后错误全被误报成密码不对。
         if text.contains("connecttimeout") || text.contains("timed out") || text.contains("timeout") {
-            return (L10n.c(connectTimeoutSeconds <= 5 ? "svc.timeoutShort" : "svc.timeout"), .offlineSuspect)
+            return (L10n.c(connectTimeoutSeconds <= 5 ? "svc.timeoutShort" : "svc.timeout"), .offlineSuspect, nil)
         }
         if text.contains("connection refused") || text.contains("econnrefused") {
-            return (L10n.c("svc.refused"), .offlineImmediate)
+            return (L10n.c("svc.refused"), .offlineImmediate, nil)
         }
         if text.contains("unknown host") || text.contains("nodename") || text.contains("dns") || text.contains("name resolution") {
-            return (L10n.c("svc.dnsFailed"), .offlineImmediate)
+            return (L10n.c("svc.dnsFailed"), .offlineImmediate, nil)
         }
         if text.contains("invalidhostkey") {
-            return (L10n.c("svc.fingerprintVerifyFailed"), .other)
+            return (L10n.c("svc.fingerprintVerifyFailed"), .other, nil)
         }
         if text.contains("channel") {
-            return (L10n.c("svc.channelFailed"), .offlineSuspect)
+            return (L10n.c("svc.channelFailed"), .offlineSuspect, nil)
         }
         // 认证失败只认明确标记，不认光秃秃的 failed/authentication 子串
         if text.contains("allauthentication")
@@ -703,9 +703,9 @@ enum SSHService {
             || text.contains("authentication failed")
             || text.contains("invalid credentials")
             || text.contains("permission denied") {
-            return (authFailureMessage(authDelegate: authDelegate, keyProblem: keyProblem), .authentication)
+            return (authFailureMessage(authDelegate: authDelegate, keyProblem: keyProblem), .authentication, nil)
         }
-        return (L10n.cf("svc.connectOrExecFailed", String(reflecting: error)), .offlineSuspect)
+        return (L10n.cf("svc.connectOrExecFailed", String(reflecting: error)), .offlineSuspect, nil)
     }
 
     /// 登录失败文案：说清试了哪几种、哪种被服务器关着、下一步查什么。

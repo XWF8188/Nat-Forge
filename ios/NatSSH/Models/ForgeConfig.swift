@@ -272,18 +272,44 @@ enum ForgePresetStore {
         return nil
     }
 
-    /// 目标键现有数据解不开时禁止 save 覆盖（先备份原始数据）。
-    private static func blockedByCorruption(_ keys: [String]) -> Bool {
-        for key in keys {
-            guard let data = UserDefaults.standard.data(forKey: key) else { continue }
-            if (try? JSONDecoder().decode(ForgeConfig.self, from: data)) == nil {
-                UserDefaults.standard.set(data, forKey: key + ".corrupt-backup")
-                AppLog.record(.app, .error, operation: "app.exception",
-                              success: false, errorCode: "presetSaveBlocked")
-                return true
+    /// 某键现有数据是否损坏：损坏先备份原始数据到 .corrupt-backup。
+    private static func isCorrupt(_ key: String) -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return false }
+        guard (try? JSONDecoder().decode(ForgeConfig.self, from: data)) == nil
+        else { return false }
+        UserDefaults.standard.set(data, forKey: key + ".corrupt-backup")
+        AppLog.record(.app, .error, operation: "app.exception",
+                      success: false, errorCode: "presetSaveBlocked")
+        return true
+    }
+
+    /// 本台服务器预设是否有损坏键（界面可见提示用）。
+    static func hasCorruption(server: ServerProfile) -> Bool {
+        [key(for: server.id), hostKey(for: server),
+         legacyKey(for: server.id), legacyHostKey(for: server)]
+            .contains { isCorrupt($0) }
+    }
+
+    /// 导出损坏预设的原始数据（任一备份键），供人工恢复。
+    static func corruptRawDataText(server: ServerProfile) -> String {
+        for key in [key(for: server.id), hostKey(for: server),
+                    legacyKey(for: server.id), legacyHostKey(for: server)] {
+            if let data = UserDefaults.standard.data(forKey: key + ".corrupt-backup")
+                ?? (isCorrupt(key) ? UserDefaults.standard.data(forKey: key) : nil) {
+                return String(data: data, encoding: .utf8) ?? data.base64EncodedString()
             }
         }
-        return false
+        return ""
+    }
+
+    /// 重置损坏的预设键：原始数据保留在 .corrupt-backup，只清坏键解封，
+    /// 好键不动。
+    static func resetCorrupted(server: ServerProfile) {
+        for key in [key(for: server.id), hostKey(for: server),
+                    legacyKey(for: server.id), legacyHostKey(for: server)]
+        where isCorrupt(key) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     static func load(server: ServerProfile) -> ForgeConfig {
@@ -304,17 +330,27 @@ enum ForgePresetStore {
         return ForgeConfig()
     }
 
-    static func save(_ config: ForgeConfig, server: ServerProfile) {
-        // 任一目标键存着解不开的原始数据就停写，保全待人工恢复
-        guard !blockedByCorruption([key(for: server.id), hostKey(for: server),
-                                    legacyKey(for: server.id),
-                                    legacyHostKey(for: server)]) else { return }
-        guard let data = try? JSONEncoder().encode(config) else { return }
+    /// 保存预设。只封坏键不连带封当前键：坏的当前键跳过保全，
+    /// 好的当前键照常写；旧版键损坏已备份后清掉，不挡当前键保存。
+    /// 返回 false = 有当前键因损坏未保存，调用方须明说未保存。
+    @discardableResult
+    static func save(_ config: ForgeConfig, server: ServerProfile) -> Bool {
+        guard let data = try? JSONEncoder().encode(config) else { return false }
+        var fullySaved = true
         // 空配置也写（墓碑），防清空后旧兜底把预设带回来
-        UserDefaults.standard.set(data, forKey: key(for: server.id))
-        UserDefaults.standard.set(data, forKey: hostKey(for: server))
+        for key in [key(for: server.id), hostKey(for: server)] {
+            if isCorrupt(key) {
+                fullySaved = false
+            } else {
+                UserDefaults.standard.set(data, forKey: key)
+            }
+        }
+        // 旧版键：损坏的已在 isCorrupt 里备份，照常清掉防复活
+        _ = isCorrupt(legacyKey(for: server.id))
+        _ = isCorrupt(legacyHostKey(for: server))
         UserDefaults.standard.removeObject(forKey: legacyKey(for: server.id))
         UserDefaults.standard.removeObject(forKey: legacyHostKey(for: server))
+        return fullySaved
     }
 
     static func delete(serverID: UUID) {

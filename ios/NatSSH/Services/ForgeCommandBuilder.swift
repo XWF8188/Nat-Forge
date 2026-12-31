@@ -164,7 +164,7 @@ enum NodeLineExtractor {
         var found: [String] = []
         var seen = Set<String>()
         for rawLine in text.split(separator: "\n") {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
             if let surge = surgeLine(line) {
                 if seen.insert(surge).inserted { found.append(surge) }
@@ -183,7 +183,7 @@ enum NodeLineExtractor {
             for marker in [" = \(type),", "=\(type),"] {
                 if let range = line.range(of: marker) {
                     let name = line[..<range.lowerBound]
-                        .trimmingCharacters(in: .whitespaces)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     // 名称非空且不含 scheme/等号，避免把说明文字误认成策略行
                     guard !name.isEmpty, !name.contains("://"),
                           !name.contains("=") else { continue }
@@ -210,7 +210,7 @@ enum NodeLineExtractor {
             guard let hit = best else { break }
             var end = hit.range.upperBound
             while end < line.endIndex,
-                  !" \t\"'<>".contains(line[end]) {
+                  !" \t\r\n\"'<>".contains(line[end]) {
                 end = line.index(after: end)
             }
             var link = String(line[hit.range.lowerBound..<end])
@@ -247,10 +247,10 @@ enum NodeLineExtractor {
     static func annotate(_ link: String) -> String {
         if let surge = surgeLine(link),
            let eq = surge.range(of: "=") {
-            let name = surge[..<eq.lowerBound].trimmingCharacters(in: .whitespaces)
+            let name = surge[..<eq.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
             let type = surge[eq.upperBound...]
                 .split(separator: ",").first?
-                .trimmingCharacters(in: .whitespaces) ?? ""
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return type.isEmpty ? name : "\(type) · \(name)"
         }
         let scheme = link.components(separatedBy: "://").first ?? ""
@@ -262,3 +262,17 @@ enum NodeLineExtractor {
 
 /// RunLogView 沿用 Argo 的 LinkExtractor 名字，实现为 Nat 节点行提取。
 typealias LinkExtractor = NodeLineExtractor
+
+/// 已装过判定：结构化标记行（整行以 ERROR ALREADY_EXISTS 开头）
+/// + 专用退出码 3 双条件。日志任意位置含子串（如节点名/说明文字）
+/// 不触发中性提示，避免把真故障误报成已部署。
+enum AlreadyInstalledDetector {
+    static func isAlreadyInstalled(log: String, exitCode: Int?) -> Bool {
+        guard exitCode == 3 else { return false }
+        return log.split(separator: "\n").contains { rawLine in
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            return line == "ERROR ALREADY_EXISTS"
+                || line.hasPrefix("ERROR ALREADY_EXISTS ")
+        }
+    }
+}

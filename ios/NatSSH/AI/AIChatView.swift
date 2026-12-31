@@ -786,7 +786,7 @@ final class AIChatEngine: ObservableObject {
                 for await event in SSHService.run(server: server, command: command) {
                     switch event {
                     case .log(let text): output += text
-                    case .failed(let message, _): output += "\n[失败] \(message)"
+                    case .failed(let message, _, _): output += "\n[失败] \(message)"
                     case .notice, .finished: break
                     }
                     if output.count > 200_000 { break }
