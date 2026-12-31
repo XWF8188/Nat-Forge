@@ -35,6 +35,7 @@ struct DeployView: View {
         self.server = server
         self.scrollSensor = scrollSensor
         var loaded = ForgePresetStore.load(server: server)
+        loaded.applyServerDefaultNames(serverName: server.displayName)
         loaded.fillGeneratedFields(for: loaded.selectedProtocol)
         _config = State(initialValue: loaded)
     }
@@ -55,7 +56,7 @@ struct DeployView: View {
                 previewCard
                 actionCard
                 if let errorMessage {
-                    GlassCard {
+                    GlassCard(shadow: false) {
                         Label(errorMessage, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
                     }
@@ -82,6 +83,7 @@ struct DeployView: View {
             scrollSensor.reset(expanded: scrollSensor.expanded)
             // 每次进入都按本台服务器重新载入预设，绝不沿用上一台的页面状态
             var loaded = ForgePresetStore.load(server: server)
+            loaded.applyServerDefaultNames(serverName: server.displayName)
             loaded.fillGeneratedFields(for: loaded.selectedProtocol)
             config = loaded
             loadedServerID = server.id
@@ -94,6 +96,7 @@ struct DeployView: View {
                             isPresented: $confirmResetParams, titleVisibility: .visible) {
             Button(L10n.t("deploy.resetButton", language), role: .destructive) {
                 var fresh = ForgeConfig()
+                fresh.applyServerDefaultNames(serverName: server.displayName)
                 fresh.fillGeneratedFields(for: fresh.selectedProtocol)
                 config = fresh
                 errorMessage = nil
@@ -142,7 +145,7 @@ struct DeployView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("服务器：\(server.displayName)（\(server.host)）\n只删 Nat-Forge 装的 \(proto.name) 服务与文件，不碰其他实例。Cloudflare Tunnel 与 NAT 端口映射需去各自后台删。")
+            Text("服务器：\(server.displayName)（\(server.host)）\n删除 \(proto.name) 的服务与文件。注意：MASQUE 删的是系统级 volto 路径（/etc/volto、/usr/local/bin/volto 与 volto 用户组），若这台机器的 volto 不是 Nat-Forge 装的也会一并删除。Cloudflare Tunnel 与 NAT 端口映射需去各自后台删。")
         }
         .confirmationDialog("卸载全部协议？", isPresented: $confirmUninstallAll, titleVisibility: .visible) {
             Button("全部卸载", role: .destructive) {
@@ -153,14 +156,14 @@ struct DeployView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("服务器：\(server.displayName)（\(server.host)）\n删除 Nat-Forge 在这台机器上装的全部协议服务与文件，不碰其他实例。")
+            Text("服务器：\(server.displayName)（\(server.host)）\n删除全部七个协议的服务与文件，并一并清理旧版 Snell 残留（共 8 项）。MASQUE 删的是系统级 volto 路径（/etc/volto 等），非 Nat-Forge 装的 volto 也会一并删除。")
         }
     }
 
     // MARK: - 卡片
 
     private var serverCard: some View {
-        GlassCard {
+        GlassCard(shadow: false) {
             VStack(spacing: 8) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
@@ -219,13 +222,13 @@ struct DeployView: View {
     }
 
     private var statusCard: some View {
-        GlassCard(title: L10n.t("deploy.serverStatus", language)) {
+        GlassCard(title: L10n.t("deploy.serverStatus", language), shadow: false) {
             ServerStatusSection(server: server, detailed: true)
         }
     }
 
     private var protocolCard: some View {
-        GlassCard(title: "选协议") {
+        GlassCard(title: "选协议", shadow: false) {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(ForgeProtocol.Group.allCases, id: \.self) { group in
                     VStack(alignment: .leading, spacing: 8) {
@@ -288,7 +291,7 @@ struct DeployView: View {
 
     @ViewBuilder
     private var formCard: some View {
-        GlassCard(title: "\(proto.name) 参数") {
+        GlassCard(title: "\(proto.name) 参数", shadow: false) {
             VStack(alignment: .leading, spacing: 10) {
                 switch config.selectedProtocol {
                 case "masque": masqueForm
@@ -305,8 +308,8 @@ struct DeployView: View {
 
     private var previewCard: some View {
         GlassCard(
-            title: "命令预览",
-            footer: "与 Nat-Forge 站点生成器生成的一行命令一致。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。"
+            title: "命令预览", shadow: false,
+            footer: "参数与 Nat-Forge 站点生成器一致；执行形态为先下载到临时文件再运行（站点为管道执行）。命令里没有密码和 token：密码服务器自动生成，Tunnel token 部署时弹窗输入、隐藏送达。"
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -332,7 +335,7 @@ struct DeployView: View {
     }
 
     private var actionCard: some View {
-        GlassCard {
+        GlassCard(shadow: false) {
             VStack(spacing: 10) {
                 Button {
                     if let problem = config.validationError(for: config.selectedProtocol) {
@@ -448,7 +451,7 @@ struct DeployView: View {
 
     private var masqueForm: some View {
         Group {
-            field("节点名称", text: $config.masque.name, hint: "Surge 里显示的策略名。")
+            field("节点名称", text: $config.masque.name, hint: "Surge 里显示的策略名。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             field("MASQUE 用户名", text: $config.masque.username, hint: "密码由服务器自动生成，装完打印。")
             field("UDP 公网端口", text: $config.masque.publicPort,
                   hint: "Surge 连的端口。NAT 小鸡填商家面板映射的外侧 UDP 端口。", keyboard: .numberPad)
@@ -461,7 +464,7 @@ struct DeployView: View {
 
     private var trustTunnelForm: some View {
         Group {
-            field("节点名称", text: $config.trusttunnel.name, hint: "Surge / 官方 App 里显示的名字。")
+            field("节点名称", text: $config.trusttunnel.name, hint: "Surge / 官方 App 里显示的名字。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             field("TrustTunnel 用户名", text: $config.trusttunnel.username, hint: "密码由服务器自动生成，装完打印。")
             field("公网端口（TCP+UDP）", text: $config.trusttunnel.publicPort,
                   hint: "客户端连的端口。NAT 小鸡填商家面板映射的外侧端口，TCP 与 UDP 两个映射都要建。", keyboard: .numberPad)
@@ -474,7 +477,7 @@ struct DeployView: View {
 
     private var hysteria2Form: some View {
         Group {
-            field("节点名称", text: $config.hysteria2.name, hint: "Surge 里显示的策略名；密码服务器自动生成。")
+            field("节点名称", text: $config.hysteria2.name, hint: "Surge 里显示的策略名；密码服务器自动生成。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             VStack(alignment: .leading, spacing: 4) {
                 Text("端口模式").font(.subheadline)
                 Picker("端口模式", selection: $config.hysteria2.mode) {
@@ -515,7 +518,7 @@ struct DeployView: View {
 
     private var tuicForm: some View {
         Group {
-            field("节点名称", text: $config.tuic.name, hint: "Surge 里显示的策略名；UUID 与密码服务器自动生成。")
+            field("节点名称", text: $config.tuic.name, hint: "Surge 里显示的策略名；UUID 与密码服务器自动生成。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             field("服务器公网 IP / 域名（可选）", text: $config.tuic.serverHost,
                   hint: "NAT 机器建议填商家面板给的公网 IP。")
             field("UDP 公网端口", text: $config.tuic.publicPort,
@@ -529,7 +532,7 @@ struct DeployView: View {
 
     private var vlessForm: some View {
         Group {
-            field("节点名称", text: $config.vless.name, hint: "客户端里显示的名字，自己起。")
+            field("节点名称", text: $config.vless.name, hint: "客户端里显示的名字，自己起。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             field("隧道域名", text: $config.vless.domain,
                   hint: "先在 Cloudflare Zero Trust 建 Tunnel 并绑定这个主机名，ingress 指向 http://127.0.0.1:内部端口。")
             field("Xray 内部端口", text: $config.vless.internalPort,
@@ -547,7 +550,7 @@ struct DeployView: View {
 
     private var vlessWSForm: some View {
         Group {
-            field("节点名称", text: $config.vlessWS.name, hint: "客户端里显示的名字，自己起。")
+            field("节点名称", text: $config.vlessWS.name, hint: "客户端里显示的名字，自己起。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             VStack(alignment: .leading, spacing: 4) {
                 Text("隧道模式").font(.subheadline)
                 Picker("隧道模式", selection: $config.vlessWS.mode) {
@@ -578,7 +581,7 @@ struct DeployView: View {
 
     private var anyTLSForm: some View {
         Group {
-            field("节点名称", text: $config.anytls.name, hint: "Surge 里显示的策略名；密码服务器自动生成。")
+            field("节点名称", text: $config.anytls.name, hint: "Surge 里显示的策略名；密码服务器自动生成。留空或旧默认名会自动用「服务器名-协议名」；已部署节点改名需卸载重装。")
             field("服务器公网 IP / 域名（可选）", text: $config.anytls.serverHost,
                   hint: "NAT 机器建议填商家面板给的公网 IP。")
             field("TCP 公网端口", text: $config.anytls.publicPort,

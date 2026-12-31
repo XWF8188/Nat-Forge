@@ -6,7 +6,7 @@ struct AppLogSettingsSection: View {
     @ObservedObject private var store = AppLogStore.shared
 
     var body: some View {
-        GlassCard(title: L10n.t("applog.title", language),
+        GlassCard(title: L10n.t("applog.title", language), shadow: false,
                   collapseKey: "appLog", defaultExpanded: false) {
             Text(L10n.t("applog.desc", language))
                 .font(.footnote)

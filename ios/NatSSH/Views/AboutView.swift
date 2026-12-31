@@ -11,7 +11,7 @@ struct AboutSettingsSection: View {
     @AppStorage("appLanguage") private var language: AppLanguage = .zhHans
 
     var body: some View {
-        GlassCard(title: L10n.t("settings.about", language), collapseKey: "about") {
+        GlassCard(title: L10n.t("settings.about", language), shadow: false, collapseKey: "about") {
             aboutLink(L10n.t("about.app", language), icon: "info.circle") { AboutAppView() }
             GlassDivider()
             aboutLink(L10n.t("about.privacy", language), icon: "hand.raised") { PrivacyPolicyView() }
@@ -74,7 +74,7 @@ struct AboutAppView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                GlassCard(title: L10n.t("about.links", language)) {
+                GlassCard(title: L10n.t("about.links", language), shadow: false) {
                     VStack(spacing: 0) {
                         linkRow(L10n.t("about.homepage", language), icon: "globe",
                                 url: "https://github.com/XWF8188/Nat-Forge")
@@ -149,7 +149,7 @@ struct PrivacyPolicyView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: GlassTheme.cardSpacing) {
-                GlassCard(title: t("about.privacy")) {
+                GlassCard(title: t("about.privacy"), shadow: false) {
                     Text(t("privacy.effective"))
                         .font(.caption)
                         .foregroundStyle(GlassTheme.readableSecondary)
@@ -175,7 +175,7 @@ struct PrivacyPolicyView: View {
     }
 
     private func section(_ titleKey: String, _ paragraphKeys: [String]) -> some View {
-        GlassCard(title: t(titleKey)) {
+        GlassCard(title: t(titleKey), shadow: false) {
             ForEach(paragraphKeys, id: \.self) { key in
                 Text(t(key))
                     .font(.callout)

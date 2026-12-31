@@ -14,6 +14,14 @@ extension Notification.Name {
 }
 
 
+/// 非当前态直接 hidden：两栏常驻叠放时杜绝双栏同时可见的重影。
+private struct HiddenWhenModifier: ViewModifier {
+    var hidden: Bool
+    func body(content: Content) -> some View {
+        if hidden { content.hidden() } else { content }
+    }
+}
+
 /// 服务器/部署/设置页标签栏滚动判定（纯逻辑，可单测）：
 /// 上滑、下滑任一方向滚动累计超过阈值都缩成长条；停止滑动恢复完整栏
 /// （传感器在滚动停稳/静止超时后展开，也可点按长条展开）。
@@ -216,10 +224,12 @@ struct RootTabView: View {
                 // 不触发布局重排；动画只挂在浮层上，不挂整个 TabView。
                 ZStack(alignment: .bottom) {
                     collapsedTabBar
+                        .modifier(HiddenWhenModifier(hidden: tabExpanded))
                         .opacity(tabExpanded ? 0 : 1)
                         .offset(y: tabExpanded ? 16 : 0)
                         .allowsHitTesting(!tabExpanded)
                     expandedTabBar
+                        .modifier(HiddenWhenModifier(hidden: !tabExpanded))
                         .opacity(tabExpanded ? 1 : 0)
                         .offset(y: tabExpanded ? 0 : tabItemHeight + 20)
                         .allowsHitTesting(tabExpanded)
@@ -454,7 +464,7 @@ struct AppSettingsView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: GlassTheme.cardSpacing) {
-                    GlassCard(title: L10n.t("settings.appearance", language),
+                    GlassCard(title: L10n.t("settings.appearance", language), shadow: false,
                               collapseKey: "appearance") {
                         appearancePicker
                         AdaptiveToggle(L10n.t("settings.liquidGlass", language), isOn: Binding(
@@ -520,7 +530,7 @@ struct AppSettingsView: View {
                     AppExtrasSettingsSections()
                     BackupSettingsSection()
                     AppLogSettingsSection()
-                    GlassCard(title: L10n.t("settings.ai", language),
+                    GlassCard(title: L10n.t("settings.ai", language), shadow: false,
                               collapseKey: "ai") {
                         VStack(spacing: 0) {
                         SettingsModelEntryRow()

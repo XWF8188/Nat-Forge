@@ -532,7 +532,7 @@ struct StatusThresholdSettingsSection: View {
     }
 
     var body: some View {
-        GlassCard(title: L10n.t("settings.statusThresholds", language),
+        GlassCard(title: L10n.t("settings.statusThresholds", language), shadow: false,
                   collapseKey: "statusThresholds", defaultExpanded: false) {
             AdaptiveToggle(isOn: $enabled) {
                 Label(L10n.t("thresholds.enable", language), systemImage: "gauge.with.dots.needle.67percent")

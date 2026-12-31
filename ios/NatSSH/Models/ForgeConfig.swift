@@ -132,6 +132,26 @@ struct ForgeConfig: Codable, Equatable {
     var vlessWS = VlessWSParams()
     var anytls = AnyTLSParams()
 
+    /// 节点名默认：为空或旧默认名（XX-01 / VLESS-XHTTP 等）时改用
+    /// 「服务器名-协议名」，已存老预设同样覆盖；用户改过的名字不动。
+    mutating func applyServerDefaultNames(serverName: String) {
+        let server = serverName.trimmingCharacters(in: .whitespaces)
+        guard !server.isEmpty else { return }
+        func fix(_ name: inout String, legacy: String, proto: String) {
+            let trimmed = name.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed == legacy {
+                name = "\(server)-\(proto)"
+            }
+        }
+        fix(&masque.name, legacy: "MASQUE-01", proto: "MASQUE")
+        fix(&trusttunnel.name, legacy: "TT-01", proto: "TrustTunnel")
+        fix(&hysteria2.name, legacy: "HY2-01", proto: "Hysteria2")
+        fix(&tuic.name, legacy: "TUIC-01", proto: "TUIC")
+        fix(&vless.name, legacy: "VLESS-XHTTP", proto: "VLESS-XHTTP")
+        fix(&vlessWS.name, legacy: "VLESS-WS", proto: "VLESS-WS")
+        fix(&anytls.name, legacy: "ANYTLS-01", proto: "AnyTLS")
+    }
+
     /// 与站点一致：路径/UUID 留空时自动生成并回填表单。
     mutating func fillGeneratedFields(for protocolID: String) {
         switch protocolID {
@@ -242,7 +262,28 @@ enum ForgePresetStore {
     /// 空配置是用户明确清空的墓碑，读到就返回空，绝不回退旧兜底复活。
     private static func storedConfig(forKey key: String) -> ForgeConfig? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(ForgeConfig.self, from: data)
+        if let config = try? JSONDecoder().decode(ForgeConfig.self, from: data) {
+            return config
+        }
+        // 解码失败：原始数据备份保全并报错，绝不静默当空配置覆盖
+        UserDefaults.standard.set(data, forKey: key + ".corrupt-backup")
+        AppLog.record(.app, .error, operation: "app.exception",
+                      success: false, errorCode: "presetDecodeFailed")
+        return nil
+    }
+
+    /// 目标键现有数据解不开时禁止 save 覆盖（先备份原始数据）。
+    private static func blockedByCorruption(_ keys: [String]) -> Bool {
+        for key in keys {
+            guard let data = UserDefaults.standard.data(forKey: key) else { continue }
+            if (try? JSONDecoder().decode(ForgeConfig.self, from: data)) == nil {
+                UserDefaults.standard.set(data, forKey: key + ".corrupt-backup")
+                AppLog.record(.app, .error, operation: "app.exception",
+                              success: false, errorCode: "presetSaveBlocked")
+                return true
+            }
+        }
+        return false
     }
 
     static func load(server: ServerProfile) -> ForgeConfig {
@@ -264,6 +305,10 @@ enum ForgePresetStore {
     }
 
     static func save(_ config: ForgeConfig, server: ServerProfile) {
+        // 任一目标键存着解不开的原始数据就停写，保全待人工恢复
+        guard !blockedByCorruption([key(for: server.id), hostKey(for: server),
+                                    legacyKey(for: server.id),
+                                    legacyHostKey(for: server)]) else { return }
         guard let data = try? JSONEncoder().encode(config) else { return }
         // 空配置也写（墓碑），防清空后旧兜底把预设带回来
         UserDefaults.standard.set(data, forKey: key(for: server.id))
