@@ -906,7 +906,7 @@ enum PDFTextLayout {
         var text = html
         for block in ["script", "style", "head"] {
             text = text.replacingOccurrences(
-                of: "<\(block)\\b[^>]*>.*?</\(block)>",
+                of: "(?s)<\(block)\\b[^>]*>.*?</\(block)>",
                 with: " ", options: [.regularExpression, .caseInsensitive])
         }
         text = text.replacingOccurrences(

@@ -417,6 +417,36 @@ final class AIAttachmentContentTests: XCTestCase {
         XCTAssertTrue(att.note?.contains("章节顺序") == true)
     }
 
+    func testHTMLToTextStripsMultilineHeadScriptStyle() {
+        let html = """
+        <html>
+        <head>
+        <title>多行标题不应出现</title>
+        </head>
+        <body>
+        <style>
+        p { color: red; }
+        .x { display: none; }
+        </style>
+        <p>正文保留</p>
+        <script type="text/javascript">
+        var secret = 1;
+        console.log(secret);
+        </script>
+        <p>末段保留</p>
+        </body>
+        </html>
+        """
+        let text = AIAttachmentLoader.htmlToText(html)
+        XCTAssertTrue(text.contains("正文保留"))
+        XCTAssertTrue(text.contains("末段保留"))
+        XCTAssertFalse(text.contains("多行标题不应出现"))
+        XCTAssertFalse(text.contains("color: red"))
+        XCTAssertFalse(text.contains("display: none"))
+        XCTAssertFalse(text.contains("var secret"))
+        XCTAssertFalse(text.contains("console.log"))
+    }
+
     func testEPUBFallbackTruncationAndCorrupt() {
         // 无 container/OPF：按文件名序抽 xhtml
         let noSpine = Self.makeZip(entries: [
