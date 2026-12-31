@@ -12,7 +12,7 @@
 # 密码限制：anytls-server 只能用 -p 传密码，密码会出现在进程参数里
 #   （本机 ps 可见）。本脚本把密码存配置文件（0600），启动脚本从文件读
 #   再 exec，避免密码进生成命令与服务定义，但 ps 可见这一点改不掉。
-# 用法（在 VPS 终端粘贴生成器给出的命令）：
+# 用法（NatSSH App 部署时自动运行，也可手动粘贴命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/anytls.sh) \
 #     | env NODE_NAME='ANYTLS-01' PUBLIC_PORT=443 INTERNAL_PORT=443 sh
@@ -82,7 +82,7 @@ tf_save_node() { # tf_save_node <协议> <存有节点信息全文的临时文�
      && chmod 600 "$TF_TMP" && mv "$TF_TMP" "$TF_DIR/$1.txt"; then
     echo ""
     echo "节点信息已保存，本机统一短码: $TF_CODE（全部协议共用这一个短码）"
-    echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或生成器「查看节点信息」区复制）："
+    echo "以后忘了配置，在本机 SSH 里运行下面命令查看本机全部协议节点信息（或在 NatSSH 里查看节点）："
     echo "  (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | env CODE=$TF_CODE sh"
     echo "NOTE 节点信息含密码，只存在本机 $TF_DIR/$1.txt（0600），别外发。"
   else
@@ -366,7 +366,7 @@ rm -f "$TF_NODE_TMP"
 unset PASSWORD
 echo ""
 if [ -z "$SERVER_HOST" ]; then
-  echo "NOTE 上面 <server-ip> 换成你的 VPS 公网 IP 或域名（生成器里填可自动带上）。"
+  echo "NOTE 上面 <server-ip> 换成你的 VPS 公网 IP 或域名（App 里填可自动带上）。"
 fi
 echo "NOTE NAT 机器还需在商家面板放行 TCP $PUBLIC_PORT 映射到内部 $INTERNAL_PORT（只需 TCP 一个映射）。"
 echo "NOTE 密码在本机进程参数里 ps 可见（anytls-server 限制），别让不可信用户登录这台机器。"

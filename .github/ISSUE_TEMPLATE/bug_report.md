@@ -7,7 +7,7 @@ labels: bug
 
 > ⚠️ 请勿在议题里粘贴服务器 IP、SSH 密码、Tunnel token、节点链接或含这些信息的截图。需要展示日志时先打码。
 
-**范围**：生成器网站 / 安装脚本 / NatSSH App
+**范围**：介绍站 / 安装脚本 / NatSSH App
 **协议**：MASQUE / TrustTunnel / Hysteria2 / TUIC / VLESS+XHTTP / VLESS+WS / AnyTLS
 **版本**：（Nat-Forge 或 NatSSH 版本号）
 **服务器系统**：Debian / Ubuntu / Alpine，amd64 / arm64

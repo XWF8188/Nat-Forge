@@ -1,12 +1,13 @@
 # Nat-Forge 新手教程
 
-一行命令在自己的 VPS 上装节点：网页生成命令，SSH 粘贴回车，装完导入客户端。
-不用在电脑装任何软件，不用把 SSH 密码告诉任何人。
+用 iOS App **NatSSH** 在自己的 VPS 上装节点：添加服务器，选协议填参数，
+一键部署，装完节点配置直接复制导入客户端。SSH 密码只存手机钥匙串，
+不用告诉任何人。
 
 ## 这是什么，适合谁
 
 - 你有一台 VPS（独立 IP 或 NAT 小鸡都行），想自建节点；
-- 七种协议选一（生成器页面按传输层分 UDP / TCP 两栏：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈放在 UDP 栏，两个 VLESS 与 AnyTLS 在 TCP 栏）：
+- 七种协议选一（按传输层分 UDP / TCP 两组：UDP 快但可能被网络压制，TCP 更稳；TrustTunnel 双栈归 UDP 组，两个 VLESS 与 AnyTLS 在 TCP 组）：
   - **VLESS + XHTTP + Cloudflare Tunnel**：经隧道对外，客户端连你的隧道域名 443，
     全平台客户端都能用；需要一个 Cloudflare 账号和域名（免费套餐即可）。
     NAT 小鸡不用做端口映射，这是它最大的好处。
@@ -36,9 +37,9 @@
 流程：
 
 ```
-打开生成器网页 ──► 选协议填参数 ──► 复制一行命令
-      ──► SSH 登录 VPS 粘贴回车 ──►（VLESS 固定隧道隐藏输入 Tunnel token）
-      ──► 终端打印客户端配置 ──► 导入客户端测速
+NatSSH 添加服务器 ──► 选协议填参数 ──► 点部署
+      ──►（VLESS 固定隧道弹窗输入 Tunnel token）
+      ──► App 显示节点配置 ──► 复制导入客户端测速
 ```
 
 ## 准备清单
@@ -46,7 +47,7 @@
 | 需要 | 说明 |
 |---|---|
 | VPS 一台 | Alpine / Debian / Ubuntu，amd64 或 arm64，能 SSH 登录、能上网下载；root 或 sudo |
-| SSH 终端 | Windows 用 PowerShell/Windows Terminal，Mac 用终端，手机可用 Termius 等 |
+| NatSSH App | iOS 26+，未签名 IPA 需自备证书签名安装；下载见介绍站 https://nat.weibreeze.com/ |
 | 客户端 | Surge（七个协议都支持）；sing-box 1.15+（MASQUE 用 http 出站）；Shadowrocket / v2rayNG / Clash（VLESS、AnyTLS 等）；TrustTunnel 官方 App（仅 TrustTunnel）；v2rayN 不支持 AnyTLS |
 | Cloudflare 账号+域名 | VLESS XHTTP 与 VLESS-WS 固定隧道需要，域名托管在 Cloudflare；VLESS-WS 临时隧道不需要 |
 
@@ -58,16 +59,17 @@
    等下命令运行时粘贴。**不要发到聊天或公开群**；
 3. 继续到 **Public Hostname**：Subdomain 填一个子域名（如 `node`），
    Domain 选你的域名，Service 类型选 `HTTP`，
-   URL 填 `localhost:10000`（端口与生成器里填的内部端口一致；VLESS-WS 默认 10001）；
+   URL 填 `localhost:10000`（端口与 App 里填的内部端口一致；VLESS-WS 默认 10001）；
 4. 保存。隧道状态暂时不是 Healthy 没关系，服务器上 cloudflared 跑起来后会自动变。
 
 VLESS-WS 选**临时隧道**的跳过这一步：不用 Cloudflare 账号、不用域名、
 不用 token，装完终端会打印随机临时域名。代价是域名在服务重启后会变，
 客户端配置要跟着换，适合临时用；长期用还是固定隧道。
 
-## 第二步：打开生成器填参数
+## 第二步：在 NatSSH 里填参数
 
-打开 https://nat.weibreeze.com/generator.html ，选协议标签。
+打开 NatSSH，添加服务器（SSH 地址、端口、用户名、密码或私钥），
+进入部署页选协议。
 
 VLESS 逐项：
 
@@ -76,7 +78,7 @@ VLESS 逐项：
 | 节点名称 | 客户端里显示的名字，如 `NL-01` |
 | 隧道域名 | 第一步建的主机名，如 `node.example.com` |
 | Xray 内部端口 | 默认 10000；改了要同步改 Cloudflare 的 Service URL 端口 |
-| XHTTP 路径 / UUID | 留空，页面自动随机生成并显示 |
+| XHTTP 路径 / UUID | 留空自动随机生成 |
 
 VLESS-WS 逐项：
 
@@ -86,7 +88,7 @@ VLESS-WS 逐项：
 | 隧道模式 | **固定隧道**：绑自有域名，长期用（先做第一步）；**临时隧道**：免账号，装完给随机域名，重启会变 |
 | 隧道域名 | 仅固定模式填，第一步建的主机名，如 `node.example.com`；临时模式不用填 |
 | Xray 内部端口 | 默认 10001；固定模式改了要同步改 Cloudflare 的 Service URL 端口 |
-| WS 路径 / UUID | 留空，页面自动随机生成并显示 |
+| WS 路径 / UUID | 留空自动随机生成 |
 
 MASQUE 逐项：
 
@@ -136,25 +138,23 @@ AnyTLS 逐项：
 NAT 小鸡提醒：先在商家面板确认映射协议对——MASQUE / Hysteria2 / TUIC 只走 **UDP**；
 AnyTLS 只走 **TCP**（一个映射）；
 TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
-外侧端口→内侧端口对上生成器里填的两个数。两个 VLESS 走隧道都不需要映射。
+外侧端口→内侧端口对上 App 里填的两个数。两个 VLESS 走隧道都不需要映射。
 
-## 第三步：SSH 粘贴命令
+## 第三步：点部署
 
-1. 复制生成器给出的一行命令；
-2. SSH 登录 VPS（`ssh root@你的IP -p 端口`，或商家面板的网页终端）；
-3. 粘贴回车。脚本会下载固定版本的程序并校验、写配置、注册开机自启、启动自测，
-   半分钟到几分钟，中途不要关终端；
-4. VLESS 固定隧道会出现提示 `请粘贴 Cloudflare Tunnel token（输入不显示…）`：
-   粘贴第一步复制的 token 回车。输入不显示是正常的，不进命令历史。
-   VLESS-WS 临时隧道没有这一步，脚本会等临时域名生成（最多约一分钟）再打印配置。
+1. 参数填好点「部署」，App 通过 SSH 在服务器上运行安装脚本；
+2. 脚本会下载固定版本的程序并校验、写配置、注册开机自启、启动自测，
+   半分钟到几分钟，日志实时显示，中途不要关 App；
+3. VLESS 固定隧道会弹窗输入 Tunnel token：粘贴第一步复制的 token 确认。
+   token 经加密通道送达，不进命令与日志。
+   VLESS-WS 临时隧道没有这一步，脚本会等临时域名生成（最多约一分钟）再显示配置。
 
-命令以 `(curl ... || wget ...)` 开头：极简 Alpine 没预装 curl 时会自动改用自带的 wget，不用手动装。
-不放心 `curl | sh`：生成器页面有「先看脚本源码」链接，审完再跑；
-也可以先 `curl -fsSLO <脚本地址>` 下载到文件、看完再 `sh 文件名`。
+脚本以 `(curl ... || wget ...)` 拉取：极简 Alpine 没预装 curl 时会自动改用自带的 wget，不用手动装。
+不放心脚本内容：源码都在本仓库 `install/` 下，先看再部署。
 
 ## 第四步：导入客户端
 
-装完终端打印「客户端配置」段：
+装完 App 显示节点配置（点一条复制）：
 
 - **Surge**：整行复制（`名字 = vless, ...` / `名字 = masque, ...` / `名字 = trust-tunnel, ...` / `名字 = tuic-v5, ...` / `名字 = anytls, ...`），
   发到手机，Surge → 策略 → 从剪贴板导入，点测速，有延迟数字就是通了；
@@ -171,8 +171,8 @@ TrustTunnel **TCP 与 UDP 两个映射都要建**（同端口号）；
   跳跃模式的行带 `port-hopping` 与 `port-hopping-interval=30`，即每 30 秒换端口。
   另有 hysteria2:// 分享链接（v2rayN 等）、Clash YAML、sing-box JSON，
   连不上先用 Surge 验证服务端；
-- **TrustTunnel 官方 App**：复制 `tt://` 深链导入（生成器填了公网 IP/域名
-  才会打印；没填可按终端提示的命令手动导出）。Surge 默认行走 HTTP/2（TCP），
+- **TrustTunnel 官方 App**：复制 `tt://` 深链导入（填了公网 IP/域名
+  才会显示；没填可按日志提示的命令手动导出）。Surge 默认行走 HTTP/2（TCP），
   另有一行带 `h3=true` 的可选行走 HTTP/3（UDP 网络好时用）；
   Surge 的 TrustTunnel 不支持 UDP 转发；连不上把终端输出与 Surge 报错发来排查；
 - **TUIC**：Surge 整行复制导入（`名字 = tuic-v5, ...`）；
@@ -195,7 +195,7 @@ Public Hostname 没配对，回第一步核对域名与端口，等一两分钟�
 ## 常见问题
 
 **端口被占（PORT_OCCUPIED）**：内部端口已被别的程序占用。
-换一个端口重新生成命令；VLESS 固定隧道还要同步改 Cloudflare Service URL 的端口。
+在 App 里换一个端口重新部署；VLESS 固定隧道还要同步改 Cloudflare Service URL 的端口。
 脚本绝不会擅自换端口或停掉你的已有服务。
 
 **已有实例（ALREADY_EXISTS）**：之前装过（或装一半失败）。
@@ -232,8 +232,8 @@ TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HT
 首次安装任一协议时生成，之后装其他协议还是这个短码，装完终端会打印它。
 每个协议的配置全文按协议存到服务器本机
 `/etc/tunnel-forge/nodes/<协议>.txt`（权限 0600，含密码）。
-以后忘了配置、换手机要重新导入时，SSH 登录服务器，
-复制生成器页面「查看节点信息」区的命令粘贴回车：
+以后忘了配置、换手机要重新导入时，在 NatSSH 里选服务器点「查看节点」，
+全部或单个协议直接看。也可以 SSH 登录服务器手动运行查看命令：
 菜单里选全部一起看、或只看单个协议；记得统一短码的话
 把命令末尾 `| sh` 改成 `| env CODE=tf-a1b2c3 sh`，
 一次打印本机全部协议的节点信息；只看单个协议用 `| env CODE=masque sh`。
@@ -248,7 +248,7 @@ TrustTunnel 查 TCP 与 UDP 两个映射/放行是否齐，Surge 先用默认 HT
 
 ## 卸载
 
-打开生成器页面「卸载」区，复制那条卸载命令，SSH 粘贴回车。脚本会自动检测
+在 NatSSH 部署页选「卸载」即可，选单个协议或全部。也可以手动运行卸载命令：脚本会自动检测
 这台机器装了哪些协议并列成菜单（没装的不出现），在终端输入编号选择要删的：
 单选如 `1`，多选如 `1,3`，`all` 全部删，`q` 退出什么都不删。
 选完先列出将删清单，输入 `yes` 才执行（输错或直接回车即取消，什么都不删）。
@@ -269,7 +269,7 @@ TUIC 停并禁用 `tuic-forge`，删 `/opt/tuic-forge`
 及日志、tuic 用户/组；
 AnyTLS 停并禁用 `anytls-forge`，删 `/opt/anytls-forge`
 及日志、anytls 用户/组。
-旧版 Snell（生成器已移除入口）此前装过的机器，卸载脚本仍能检测并清理
+旧版 Snell（App 已无此协议）此前装过的机器，卸载脚本仍能检测并清理
 `snell-forge` 服务、`/opt/snell-forge`、日志与 snell 用户/组。
 删完打印残留检查，看到 `UNINSTALL_DONE` 即完成。
 
@@ -281,7 +281,7 @@ MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 的 NAT 端口映射去商家�
 
 ## 安全须知
 
-- Tunnel token 只在终端隐藏输入，不进命令、不进历史；谁拿到 token
+- Tunnel token 只在 App 弹窗输入、加密送达，不进命令与日志；谁拿到 token
   就能冒充你的隧道，泄露了去 Cloudflare 后台重置/删除重建。
 - 脚本固定版本 + SHA256 校验下载文件，volto 安装器另有 release 签名校验；
   但 `curl | sh` 本身信任本仓库，先看源码再跑是你的权利。

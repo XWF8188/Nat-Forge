@@ -1,8 +1,8 @@
 #!/bin/sh
 # Nat-Forge: 卸载 MASQUE（volto）/ VLESS+XHTTP+Cloudflare Tunnel / VLESS+WS+Cloudflare Tunnel / TrustTunnel / Hysteria2 / TUIC / AnyTLS
-# 另保留旧版 Snell v6（snell-forge）的清理能力：生成器已移除 Snell 入口，
+# 另保留旧版 Snell v6（snell-forge）的清理能力：App 已无 Snell 协议，
 # 但此前装过的机器仍可在此检测并卸载（PROTOCOL=snell 或菜单选择）。
-# 用法（在 VPS 终端粘贴生成器给出的命令）：
+# 用法（NatSSH App 部署时自动运行，也可手动粘贴命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/uninstall.sh) | sh
 # 不带参数：自动检测本机已装的协议，列菜单在终端里选（单选/多选如 1,3 / all / q 退出）。
