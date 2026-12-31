@@ -1,8 +1,8 @@
 # Nat-Forge
 
-> **English summary:** Nat-Forge is a one-line-command node installer.
-> Pick a protocol on the generator page, fill a few parameters, paste the
-> generated command into your VPS terminal, and it installs MASQUE
+> **English summary:** Nat-Forge is the iOS app NatSSH plus its node
+> install scripts. In the app, save your VPS SSH login, pick a protocol,
+> fill a few parameters, and it deploys over SSH: MASQUE
 > (volto, HTTP/3, Surge), VLESS + XHTTP + Cloudflare Tunnel
 > (all major clients), VLESS + WS + Cloudflare Tunnel (VLESS Encryption,
 > named tunnel or account-free quick tunnel), TrustTunnel (AdGuard,
@@ -12,22 +12,24 @@
 > token is prompted hidden at runtime, the MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS passwords are generated
 > server-side.
 
-网页选协议填参数 → 生成一行命令 → SSH 粘贴到 VPS 回车安装。
-不用在电脑装任何依赖，不用把 SSH 密码交给任何人。
+原生 iOS App **NatSSH** 一键部署七协议节点：保存 VPS 的 SSH 信息，
+选协议填参数，通过 SSH 在服务器上执行安装脚本，实时看日志，
+装完节点配置直接复制。固定隧道 Tunnel token 部署时弹窗输入，
+经加密通道送达，不进命令与日志。
 
-**生成器：https://nat.weibreeze.com/**
+**介绍站：https://nat.weibreeze.com/**
 新手先看 [docs/guide.md](docs/guide.md) 详细教程。
 
 ## NatSSH（iOS App）
 
-不想粘贴命令也可以用原生 iOS App **NatSSH**：SSH 连上服务器，选协议填参数，一键部署、查看节点、卸载，七个协议与生成器一致。固定隧道 Tunnel token 部署时弹窗输入，经加密通道送达，不进命令与日志。
+NatSSH v1.0.0 起与 ArgoSSH 同一套完整形态（协议为 Nat-Forge 七协议）：Liquid Glass 渐变玻璃 UI（日间/夜间/跟随系统、玻璃强度可调）、服务器状态监控（CPU/内存/硬盘阈值变色）、密码+私钥双套登录、真终端、AI 聊天（多服务商、流式、工具调用确认分档、Plan 模式）、人格与规则文件、记忆库、技能与远程 MCP、加密备份与恢复（逐项勾选、删除保护）、面容解锁、8 种语言。AI 的 Key 只存 Keychain，出站内容脱敏，SSH 密码与节点配置不进模型上下文。
 
 - 下载：[Releases](https://github.com/XWF8188/Nat-Forge/releases) 里的 `NatSSH-vX.Y.Z-unsigned.ipa`（未签名，需自备证书签名安装；最低系统 iOS 26）
 - 源码：[ios/](ios/)，构建 workflow 手动触发
 
 ## 快速开始
 
-打开生成器，选协议填参数，复制命令，SSH 登录 VPS 粘贴回车。生成器按传输层分 UDP / TCP 两栏（MASQUE、TrustTunnel 双栈、Hysteria2、TUIC 在 UDP 栏，VLESS + XHTTP + Cloudflare Tunnel、VLESS + WS + Cloudflare Tunnel、AnyTLS 在 TCP 栏）：UDP 快但可能被网络压制，TCP 更稳。手动拼命令也可以：
+在 NatSSH 里添加服务器，选协议填参数，点部署即可。七个协议按传输层分 UDP / TCP 两组（MASQUE、TrustTunnel 双栈、Hysteria2、TUIC 为 UDP 组，VLESS + XHTTP + Cloudflare Tunnel、VLESS + WS + Cloudflare Tunnel、AnyTLS 为 TCP 组）：UDP 快但可能被网络压制，TCP 更稳。也可以不用 App、手动在 VPS 上拼命令运行同一套 install 脚本：
 
 ```bash
 # VLESS + XHTTP + Cloudflare Tunnel（token 运行时隐藏输入）
@@ -88,7 +90,7 @@
 # 只看单个协议：| env CODE=masque sh（CODE=all 同全部）
 ```
 
-生成器页面也有「查看节点信息」区可复制命令。节点信息含密码/密钥，
+App 内「查看节点」可直接看全部或单个协议；手动运行上面的命令也可以。节点信息含密码/密钥，
 只存在服务器本机，别外发。卸载某协议时其节点存档同步删除，
 统一短码在还有其他协议时保留、全部卸完才删。
 旧版脚本装的老节点没有存档也不怕：运行查看命令会自动检测本机已装协议，
@@ -100,7 +102,7 @@
 
 ## 卸载
 
-生成器页面有「卸载」区，复制一条命令即可；手动拼也可以：
+App 内选协议卸载即可；手动拼命令也可以：
 
 ```bash
 # 自适应：自动检测本机已装协议，终端列菜单选择（单选/多选如 1,3 / all / q），
@@ -125,7 +127,7 @@ TUIC 停并禁用 `tuic-forge` 服务，删 `/opt/tuic-forge`
 （含程序、配置、证书）及日志、tuic 用户/组；
 AnyTLS 停并禁用 `anytls-forge` 服务，删 `/opt/anytls-forge`
 （含程序与密码配置）及日志、anytls 用户/组。
-旧版 Snell（生成器已移除入口）此前装过的机器，卸载脚本仍能检测并清理
+旧版 Snell（App 已无此协议）此前装过的机器，卸载脚本仍能检测并清理
 `snell-forge` 服务、`/opt/snell-forge`、日志与 snell 用户/组（gcompat/libstdc++
 兼容包保留不动）。systemd 与 OpenRC 都适配，不存在的跳过，最后打印残留检查。
 
@@ -135,7 +137,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 
 ## 协议与客户端支持
 
-与生成器一样按传输层分两组：UDP 快但可能被网络压制，TCP 更稳。
+按传输层分两组：UDP 快但可能被网络压制，TCP 更稳。
 
 ### UDP 协议
 
@@ -146,7 +148,7 @@ Cloudflare Tunnel 要去 Zero Trust 后台删，NAT 端口映射要去商家面�
 | Hysteria2 | Hysteria v2.14.1，QUIC/UDP；可选端口跳跃（服务端监听端口段，客户端每 30 秒换端口）；可选 obfs salamander | Surge `hysteria2` 策略（优先，含 port-hopping）；v2rayN / Clash / sing-box | Surge 配置行（含证书指纹；跳跃模式带 `port-hopping` + `port-hopping-interval=30`）、hysteria2:// 分享链接、Clash YAML、sing-box JSON |
 | TUIC v5 | Itsusinn/tuic tuic-server v2.4.0（musl 静态链接），QUIC/UDP，BBR 拥塞控制，[::] 双栈监听 | Surge `tuic-v5` 策略（uuid+password，alpn h3，UDP relay 默认支持）；tuic:// 分享链接 / Clash-Mihomo / sing-box | Surge 配置行（含证书指纹）、tuic:// 分享链接、Clash YAML、sing-box JSON |
 
-> TrustTunnel 是 TCP+UDP 双栈（HTTP/2 走 TCP、HTTP/3 走 UDP 同端口），生成器里只放 UDP 栏，避免同一协议两张卡看混。
+> TrustTunnel 是 TCP+UDP 双栈（HTTP/2 走 TCP、HTTP/3 走 UDP 同端口），归在 UDP 组。
 
 ### TCP 协议
 
@@ -261,7 +263,7 @@ AnyTLS（`install/anytls.sh`）：
 - **秘密不进命令**：Tunnel token 运行时隐藏输入（不显示、不进 shell 历史），
   MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 密码服务器自动生成。命令本身可以截图、转发，不含凭据。
 - **`curl | sh` 的信任**：命令从本仓库 main 分支拉脚本，等于信任仓库当前内容。
-  不放心就先看脚本源码（生成器页面有链接），或下载到文件审完再跑；
+  不放心就先看本仓库 install/ 下的脚本源码，或下载到文件审完再跑；
   脚本下载的程序固定版本并校验 SHA256（volto 另有 release 签名校验）。
 - **装完的配置是钥匙**：输出含 UUID、加密密钥、MASQUE / TrustTunnel / Hysteria2 / TUIC / AnyTLS 密码和证书指纹，
   别发公开群；证书指纹是信任锚，不要用 `skip-cert-verify` 代替。

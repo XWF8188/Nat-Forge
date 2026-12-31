@@ -1,13 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// SSH 执行页：实时日志滚动显示，装完/查完提取节点配置行供复制。
-/// 日志区是深色玻璃，可读性优先；配置行玻璃化。
+/// SSH 执行页：实时日志滚动显示，结束后提取节点链接。
+/// 日志区是深色玻璃，可读性优先；链接行玻璃化。
 struct RunLogView: View {
     let server: ServerProfile
-    let request: RunRequest
+    let title: String
+    let command: String
+    /// Cloudflare Tunnel token：只在内存里传给 SSH 秘密通道，用完即弃，
+    /// 不进命令、不进日志、不存预设。
+    var secretToken: String? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appLanguage") private var language: AppLanguage = .zhHans
 
     @State private var logText: String = ""
     @State private var isRunning = true
@@ -16,6 +21,13 @@ struct RunLogView: View {
     @State private var links: [String] = []
     @State private var runTask: Task<Void, Never>?
     @State private var copiedAll = false
+    @State private var copiedLog = false
+    @State private var alreadyExists = false
+    @State private var showNodes = false
+    /// SSH 执行中切后台保活（系统给的后台时间有限，长部署仍可能被挂起）
+    @State private var backgroundKeeper = BackgroundTaskKeeper()
+    /// 链接区最大高（区内可滚）。
+    private let linksMaxHeight: CGFloat = 320
 
     var body: some View {
         NavigationStack {
@@ -24,18 +36,35 @@ struct RunLogView: View {
                 if !links.isEmpty {
                     linksArea
                 }
+                if alreadyExists {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(L10n.t("log.alreadyExists", language),
+                              systemImage: "info.circle.fill")
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(L10n.t("log.viewNodes", language)) {
+                            showNodes = true
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular.tint(GlassTheme.accent.opacity(0.16)),
+                                 in: .rect(cornerRadius: 18))
+                }
                 if let statusMessage {
                     Label(
                         statusMessage,
                         systemImage: statusIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                     )
                     .font(.footnote)
-                    .foregroundStyle(statusIsError ? .red : .green)
+                    .foregroundStyle(statusIsError ? GlassTheme.statusRed : GlassTheme.statusGreen)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .glassEffect(
-                        .regular.tint((statusIsError ? Color.red : Color.green).opacity(0.18)),
+                        .regular.tint((statusIsError ? GlassTheme.statusRed : GlassTheme.statusGreen).opacity(0.18)),
                         in: .rect(cornerRadius: 18)
                     )
                 }
@@ -43,30 +72,48 @@ struct RunLogView: View {
             .padding(.horizontal, GlassTheme.pagePadding)
             .padding(.vertical, GlassTheme.cardSpacing)
             .glassPage()
-            .navigationTitle(request.title)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if isRunning {
-                        Button("断开", role: .destructive) {
+                        Button(L10n.t("log.disconnect", language), role: .destructive) {
                             runTask?.cancel()
                         }
                     } else {
-                        Button("关闭") { dismiss() }
+                        Button(L10n.t("log.close", language)) { dismiss() }
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 12) {
                     if isRunning {
                         ProgressView()
-                    } else if !links.isEmpty {
-                        Button(copiedAll ? "已复制全部" : "复制全部配置") {
+                    } else if !logText.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = logText
+                            copiedLog = true
+                        } label: {
+                            Image(systemName: copiedLog ? "checkmark" : "doc.text")
+                        }
+                        .accessibilityLabel(copiedLog ? L10n.t("log.copiedLog", language) : L10n.t("log.copyLog", language))
+                    }
+                    if !isRunning, !links.isEmpty {
+                        Button {
                             UIPasteboard.general.string = links.joined(separator: "\n")
                             copiedAll = true
+                        } label: {
+                            Image(systemName: copiedAll ? "checkmark" : "doc.on.doc")
                         }
+                        .accessibilityLabel(copiedAll ? L10n.t("log.copiedAll", language) : L10n.t("log.copyAll", language))
+                    }
                     }
                 }
             }
             .interactiveDismissDisabled(isRunning)
+            .sheet(isPresented: $showNodes) {
+                RunLogView(server: server, title: L10n.t("log.viewNodes", language),
+                           command: ForgeCommandBuilder.infoCommand(code: "all"))
+            }
             .task {
                 await start()
             }
@@ -79,7 +126,7 @@ struct RunLogView: View {
     private var logArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                Text(logText.isEmpty ? "准备中…" : logText)
+                Text(logText.isEmpty ? L10n.t("log.preparing", language) : logText)
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(Color(red: 0.62, green: 1.0, blue: 0.72))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,10 +137,10 @@ struct RunLogView: View {
                     .id("logBottom")
             }
             .background(
+                // 终端深色底日夜一致，亮绿字对比才稳（日间半透明黑会发灰）。
                 RoundedRectangle(cornerRadius: GlassTheme.cardRadius, style: .continuous)
-                    .fill(Color.black.opacity(0.55))
+                    .fill(Color(red: 0.04, green: 0.05, blue: 0.09))
             )
-            .glassEffect(.regular, in: .rect(cornerRadius: GlassTheme.cardRadius))
             .onChange(of: logText) { _, _ in
                 proxy.scrollTo("logBottom", anchor: .bottom)
             }
@@ -102,55 +149,62 @@ struct RunLogView: View {
 
     private var linksArea: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("节点配置（\(links.count) 条，点一条复制）")
+            Text(L10n.tf("log.linksTitle", language, links.count))
                 .font(.subheadline.bold())
             ScrollView {
-                GlassEffectContainer(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(links, id: \.self) { link in
-                            Button {
-                                UIPasteboard.general.string = link
-                            } label: {
-                                HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: "doc.on.doc")
-                                        .font(.caption)
-                                        .foregroundStyle(GlassTheme.accent)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(links, id: \.self) { link in
+                        Button {
+                            UIPasteboard.general.string = link
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.caption)
+                                    .foregroundStyle(Color(red: 0.45, green: 0.75, blue: 1.0))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(LinkExtractor.annotate(link))
+                                        .font(.caption.bold())
+                                        .foregroundStyle(Color(red: 0.45, green: 0.75, blue: 1.0))
+                                        .multilineTextAlignment(.leading)
                                     Text(link)
                                         .font(.system(.caption, design: .monospaced))
                                         .multilineTextAlignment(.leading)
-                                        .foregroundStyle(.primary)
-                                    Spacer(minLength: 0)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .foregroundStyle(Color.white.opacity(0.92))
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
+                                Spacer(minLength: 0)
                             }
-                            .buttonStyle(.plain)
-                            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        // 实底卡（与日志区一致的深色）：双层玻璃
+                        // （GlassEffectContainer + themedGlassCard）真机上
+                        // 内容不渲染、卡片高度撑大，改实底保可读。
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(red: 0.04, green: 0.05, blue: 0.09))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        )
                     }
                 }
             }
-            .frame(maxHeight: 190)
+            .frame(maxHeight: linksMaxHeight)
         }
     }
 
     private func start() async {
-        guard let password = KeychainStore.password(for: server.id), !password.isEmpty else {
-            isRunning = false
-            statusIsError = true
-            statusMessage = "这台服务器还没存密码。回服务器列表点编辑按钮，把 SSH 密码填上再来。"
-            return
-        }
-
-        let stream = SSHService.run(
-            server: server,
-            password: password,
-            command: request.command,
-            secretToken: request.secretToken
-        )
+        backgroundKeeper.begin(name: "SSHRun")
+        defer { backgroundKeeper.end() }
+        // 凭据（密码/私钥双套+回退）由 SSHService 从 Keychain 读，没存会在日志里明说
+        let stream = SSHService.run(server: server, command: command, secretToken: secretToken)
         let task = Task { @MainActor in
+            var lastLinkExtract = ContinuousClock.now - .seconds(2)
             for await event in stream {
                 switch event {
                 case .log(let text):
@@ -158,27 +212,34 @@ struct RunLogView: View {
                 case .notice(let text):
                     logText += "[\(text)]\n"
                 case .finished:
+                    links = LinkExtractor.extract(from: logText)
                     isRunning = false
                     statusIsError = false
                     statusMessage = links.isEmpty
-                        ? "执行完成。"
-                        : "执行完成。节点配置在上面，点一条复制，或点右上角复制全部。"
-                case .failed(let message):
+                        ? L10n.t("log.done", language)
+                        : L10n.t("log.doneLinks", language)
+                case .failed(let message, _, let exitCode):
                     isRunning = false
-                    statusIsError = true
-                    statusMessage = message
+                    if AlreadyInstalledDetector.isAlreadyInstalled(log: logText, exitCode: exitCode) {
+                        // 已装过是防重复的预期结果，不是故障：中性提示，
+                        // 不红字误报，免得用户误卸载正常实例
+                        alreadyExists = true
+                        statusMessage = nil
+                    } else {
+                        statusIsError = true
+                        statusMessage = message
+                    }
                 }
-                links = NodeLineExtractor.extract(from: logText)
-                if !isRunning, !statusIsError {
-                    statusMessage = links.isEmpty
-                        ? "执行完成。"
-                        : "执行完成。节点配置在上面，点一条复制，或点右上角复制全部。"
+                // 链接提取扫全文，每块都跑是 O(n²)；节流到约 1 秒一次，结束时再全量提取
+                if ContinuousClock.now - lastLinkExtract >= .seconds(1) {
+                    lastLinkExtract = ContinuousClock.now
+                    links = LinkExtractor.extract(from: logText)
                 }
             }
             if isRunning {
                 isRunning = false
             }
-            links = NodeLineExtractor.extract(from: logText)
+            links = LinkExtractor.extract(from: logText)
         }
         runTask = task
         await task.value
@@ -187,7 +248,7 @@ struct RunLogView: View {
             isRunning = false
             if statusMessage == nil {
                 statusIsError = true
-                statusMessage = "已断开。注意：服务器上的脚本可能还在继续跑，断开只是关掉这边的连接。"
+                statusMessage = L10n.t("log.disconnected", language)
             }
         }
     }
@@ -199,55 +260,5 @@ struct RunLogView: View {
             with: "",
             options: .regularExpression
         )
-    }
-}
-
-/// 从安装/查看输出里提取可直接导入客户端的配置行：
-/// 分享链接（vless://、tuic://、hysteria2://、anytls://、tt://）
-/// 与 Surge 策略行（形如 名称 = masque, ...）。
-enum NodeLineExtractor {
-    private static let linkSchemes = ["vless://", "tuic://", "hysteria2://", "hy2://", "anytls://", "tt://"]
-    private static let surgeTypes = [
-        "masque", "trust-tunnel", "hysteria2", "tuic-v5", "vless", "anytls",
-    ]
-
-    static func extract(from log: String) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for rawLine in log.split(separator: "\n") {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty else { continue }
-            let isLink = linkSchemes.contains { line.contains($0) }
-            let isSurgeLine = surgeTypes.contains { line.contains(" = \($0),") || line.contains("=\($0),") }
-            guard isLink || isSurgeLine else { continue }
-            // 链接行只取链接本身（去掉行首说明文字）
-            var candidate = line
-            if isLink, let scheme = linkSchemes.first(where: { line.contains($0) }),
-               let range = line.range(of: scheme) {
-                candidate = String(line[range.lowerBound...])
-                    .split(separator: " ").first.map(String.init) ?? line
-                // 过滤空地址：scheme 后没有主机/凭据内容的候选不要
-                // （如单独一行的 tt://、hysteria2://、anytls://）
-                guard isUsableLink(candidate, scheme: scheme) else { continue }
-            }
-            if seen.insert(candidate).inserted {
-                result.append(candidate)
-            }
-        }
-        return result
-    }
-
-    /// scheme 后须有实际内容：含字母数字，且带 @（凭据）、.（主机）
-    /// 或 ? 后有参数（如 tt://?AAEC... 深链）。
-    static func isUsableLink(_ candidate: String, scheme: String) -> Bool {
-        let rest = String(candidate.dropFirst(scheme.count))
-        guard rest.count >= 4, rest.contains(where: { $0.isLetter || $0.isNumber }) else {
-            return false
-        }
-        if rest.contains("@") || rest.contains(".") { return true }
-        if let q = rest.firstIndex(of: "?") {
-            return rest[rest.index(after: q)...].contains { $0.isLetter || $0.isNumber }
-        }
-        return false
     }
 }

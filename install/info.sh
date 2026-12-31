@@ -2,7 +2,7 @@
 # Nat-Forge: 查看已保存的节点信息（安装成功时自动存档）
 # 短码是机器级统一的（形如 tf-a1b2c3）：一台机器全部协议共用同一个短码，
 # 存在 /etc/tunnel-forge/code；节点信息按协议存在 /etc/tunnel-forge/nodes/<协议>.txt。
-# 用法（在 VPS 终端粘贴生成器给出的命令）：
+# 用法（NatSSH App 部署时自动运行，也可手动粘贴命令）：
 #   (curl -fsSL https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh \
 #     || wget -qO- https://raw.githubusercontent.com/XWF8188/Nat-Forge/main/install/info.sh) | sh
 # 不带参数：菜单选择（全部 / 单个协议，q 退出）。

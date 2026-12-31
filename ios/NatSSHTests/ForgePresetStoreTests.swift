@@ -35,4 +35,19 @@ final class ForgePresetStoreTests: XCTestCase {
         var rebuilt = ServerProfile(); rebuilt.host = "192.0.2.3" // 新 UUID
         XCTAssertEqual(ForgePresetStore.load(server: rebuilt).selectedProtocol, "tuic")
     }
+
+    /// 节点名默认：旧默认名/空名改服务器名-协议名，用户改过的不动。
+    func testServerDefaultNames() {
+        var config = ForgeConfig()
+        config.tuic.name = "我的TUIC"
+        config.anytls.name = ""
+        config.applyServerDefaultNames(serverName: "韩国")
+        XCTAssertEqual(config.masque.name, "韩国-MASQUE")
+        XCTAssertEqual(config.trusttunnel.name, "韩国-TrustTunnel")
+        XCTAssertEqual(config.hysteria2.name, "韩国-Hysteria2")
+        XCTAssertEqual(config.tuic.name, "我的TUIC")
+        XCTAssertEqual(config.vless.name, "韩国-VLESS-XHTTP")
+        XCTAssertEqual(config.vlessWS.name, "韩国-VLESS-WS")
+        XCTAssertEqual(config.anytls.name, "韩国-AnyTLS")
+    }
 }
