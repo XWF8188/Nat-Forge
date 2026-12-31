@@ -53,13 +53,13 @@ jobs:
           APP=$(basename Payload/*.app)
           # Put the main Info.plist at the front: some signers only shallow-scan
           # local ZIP headers and miss it when it is stored after the executable.
-          zip -qr NatSSH-v1.0.0-unsigned.ipa Payload "Payload/$APP" "Payload/$APP/Info.plist" "Payload/$APP/PkgInfo"
-          zip -qr NatSSH-v1.0.0-unsigned.ipa Payload -x "Payload/$APP/Info.plist" "Payload/$APP/PkgInfo"
-          ls -lh NatSSH-v1.0.0-unsigned.ipa
+          zip -qr NatSSH-v1.0.1-unsigned.ipa Payload "Payload/$APP" "Payload/$APP/Info.plist" "Payload/$APP/PkgInfo"
+          zip -qr NatSSH-v1.0.1-unsigned.ipa Payload -x "Payload/$APP/Info.plist" "Payload/$APP/PkgInfo"
+          ls -lh NatSSH-v1.0.1-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NatSSH-v1.0.0-unsigned-ipa
-          path: ios/NatSSH-v1.0.0-unsigned.ipa
+          name: NatSSH-v1.0.1-unsigned-ipa
+          path: ios/NatSSH-v1.0.1-unsigned.ipa
           retention-days: 30
