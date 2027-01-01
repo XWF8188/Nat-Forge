@@ -75,14 +75,16 @@ final class AIStore: ObservableObject {
             || saveWriteInFlight.value
     }
 
-    /// 线程安全在途标记盒：主线程置位、写线程写完清位。
+    /// 线程安全在途计数盒：主线程派写递增、写线程写完
+    /// 递减。计数而非布尔：save() 异步写可排在 coalesced
+    /// 在途写之后，两份同时在途时先写完的一份清布尔会
+    /// 让 hasPendingSave 假阴性、flush 保活提前结束。
     private final class SaveInFlightBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var flag = false
-        var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
-        func set(_ newValue: Bool) {
-            lock.lock(); flag = newValue; lock.unlock()
-        }
+        private var count = 0
+        var value: Bool { lock.lock(); defer { lock.unlock() }; return count > 0 }
+        func begin() { lock.lock(); count += 1; lock.unlock() }
+        func end() { lock.lock(); count = max(0, count - 1); lock.unlock() }
     }
 
     /// 线程安全代次盒：主线程递增、写队列逐键校验。
@@ -184,7 +186,18 @@ final class AIStore: ObservableObject {
         }
         pendingSaveSnapshot = nil
         deferredSaveDirty = false
-        saveWriteInFlight.set(true)
+        dispatchSaveWrite(snapshot)
+    }
+
+    /// 派一份快照到串行 saveQueue 异步写：coalesced 与
+    /// save() 共用同一套在途计数/保活/完成回调。主线程
+    /// 只交快照立即返回，绝不同步等待——CI 置顶测试
+    /// 检查点定位挂死在 setConversationPinned→save()
+    /// 同步等待段（saveQueue.sync 等在途写），异步派写
+    /// 后主线程不被占，等待方（轮询/flush）能推进。
+    /// 顺序由串行队列保证；代次作废旧快照语义不变。
+    private func dispatchSaveWrite(_ snapshot: SaveSnapshot) {
+        saveWriteInFlight.begin()
         let defaults = self.defaults
         let generation = self.saveGeneration
         let writeLock = self.saveWriteLock
@@ -197,19 +210,18 @@ final class AIStore: ObservableObject {
             Self.writeSaveSnapshot(snapshot, to: defaults,
                                    generation: generation,
                                    writeLock: writeLock)
-            // 写完立即清在途标记，不等主线程回调、也不被
-            // keeper.end()（UIKit 调用）挡在前面：标记只
-            // 表示写本身在途，数据落达即清，名实一致。
-            inFlight.set(false)
+            // 写完立即递减在途计数，不等主线程回调、也不被
+            // keeper.end()（UIKit 调用）挡在前面：计数只
+            // 表示写本身在途，数据落达即减，名实一致。
+            inFlight.end()
             Task { @MainActor [weak self] in
                 // keeper 在主线程 end，不占用串行写队列，
                 // 续写不被 UIKit 调用堵在队列后面。
                 keeper.end()
                 guard let self else { return }
-                // 不在此清在途标记：写线程已清；期间主线程
-                // 可能已启动下一份写，清标记会误清新写。
                 // 写期间又有新快照/脏标记：续写最新一份
-                // （startPendingSaveWrite 内单飞守卫防重复）。
+                // （startPendingSaveWrite 内单飞守卫防重复；
+                // 仍有其它写在途时守卫拦下，待其回调续写）。
                 if self.pendingSaveSnapshot != nil
                     || self.deferredSaveDirty {
                     self.startPendingSaveWrite()
@@ -1004,19 +1016,15 @@ final class AIStore: ObservableObject {
     }
 
     /// 低频普通路径（改名/置顶/删除/上下文导入/设置变更等）：
-    /// 同步落盘语义——返回前 defaults 已是最新值，调用方与
-    /// 恢复/重读立即读得到，不出现改名后读回旧值。
-    /// 整份写派到串行 saveQueue 并 sync 等待：全部 defaults
-    /// 写只在同一串行队列发生，主线程不再与后台异步写并发
-    /// set 同一 suite（cfprefsd 并发写互等，CI 置顶测试
-    /// 同步+异步并发写四轮挂住、纯后台写的合并/延迟测试
-    /// 却过，即此环；改写锁两轮未解，环不在锁本身）。
-    /// sync 等待不互等：队列块内只编码+写 defaults+清在途
-    /// 标记，完成回调是异步 enqueue 的 MainActor Task，
-    /// 不同步回主线程；AIStore 是 @MainActor、save 只在
-    /// 主线程调用，队列无重入。先递增代次作废在途/排队
-    /// 旧快照（逐键锁内复核即停），再写最新全量，旧快照
-    /// 不覆盖新数据。低频路径可接受，高频走 saveCoalesced。
+    /// 内存状态先更新，快照派串行 saveQueue 异步写，主线程
+    /// 不再同步等待落盘——CI 置顶测试 检查点定位挂死在
+    /// 此同步等待段。defaults 最终落达由串行队列保证，
+    /// 在途计数+保活纳入 flushPendingSave/hasPendingSave，
+    /// 进后台 flush 不丢。先递增代次作废在途/排队旧快照
+    /// （逐键锁内复核即停），旧快照不覆盖新数据。
+    /// 语义变化：返回时 defaults 可能尚是旧值，立即重读
+    /// defaults 的路径须等 hasPendingSave 清零（恢复路径
+    /// 走 prepareForRestore 作废旧写，不依赖此语义）。
     private func save() {
         if deferredSaveDepth > 0 {
             deferredSaveDirty = true
@@ -1027,15 +1035,7 @@ final class AIStore: ObservableObject {
         pendingSaveSnapshot = nil
         deferredSaveDirty = false
         saveGeneration.bump()
-        let snapshot = makeSaveSnapshot()
-        let defaults = self.defaults
-        let generation = self.saveGeneration
-        let writeLock = self.saveWriteLock
-        saveQueue.sync {
-            Self.writeSaveSnapshot(snapshot, to: defaults,
-                                   generation: generation,
-                                   writeLock: writeLock)
-        }
+        dispatchSaveWrite(makeSaveSnapshot())
     }
 
     /// 高频路径（流式 upsert/用量记录）：只交最新快照合并

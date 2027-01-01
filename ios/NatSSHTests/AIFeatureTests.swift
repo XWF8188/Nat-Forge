@@ -788,7 +788,7 @@ final class AIFeatureTests: XCTestCase {
 
 
     @MainActor
-    func testContextFilesImportDedupAndReset() {
+    func testContextFilesImportDedupAndReset() async {
         let suite = "context-files-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -806,6 +806,12 @@ final class AIFeatureTests: XCTestCase {
         let identity = store.contextFiles.first { $0.kind == .identity }
         XCTAssertEqual(identity?.content, "")
         XCTAssertEqual(identity?.isEnabled, false)
+        // save() 异步落盘：等在途写清零再重读断言
+        let deadline = Date().addingTimeInterval(5)
+        while store.hasPendingSave, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
         XCTAssertEqual(AIStore(defaults: defaults).enabledContextFiles.count, 1)
     }
 
@@ -1549,7 +1555,6 @@ final class AIFeatureTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = AIStore(defaults: defaults)
-        NSLog("PINDBG 1 init done")
         // 落盘异步化：flush 后轮询 defaults 落达再重读断言，
         // 异步让出主 actor，不等在途标记（标记清位时序
         // 与落达不一致时等待会挂到测试超时）
@@ -1563,38 +1568,27 @@ final class AIFeatureTests: XCTestCase {
             return list.first?.isPinned
         }
         func waitPinned(_ expected: Bool) async {
-            NSLog("PINDBG waitPinned enter expected=%@", String(describing: expected))
             store.flushPendingSave()
-            NSLog("PINDBG waitPinned flushed expected=%@", String(describing: expected))
             let deadline = Date().addingTimeInterval(10)
             while Date() < deadline, persistedPinned() != expected {
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
-            NSLog("PINDBG waitPinned poll done expected=%@ actual=%@",
-                  String(describing: expected),
-                  String(describing: persistedPinned()))
             XCTAssertEqual(persistedPinned(), expected)
             XCTAssertEqual(AIStore(defaults: defaults).conversations.first?.isPinned, expected)
-            NSLog("PINDBG waitPinned exit expected=%@", String(describing: expected))
         }
         var conversation = AIConversation()
         conversation.messages = [AIMessage(role: .user, content: "置顶测试")]
         store.upsertConversation(conversation)
-        NSLog("PINDBG 2 upsert done")
         XCTAssertTrue(store.setConversationPinned(id: conversation.id, pinned: true))
-        NSLog("PINDBG 3 setPinned true done")
         await waitPinned(true)
         // 引擎旧副本未置顶，落盘不覆盖库里的置顶状态
         store.upsertConversation(conversation)
-        NSLog("PINDBG 4 stale upsert done")
         XCTAssertEqual(store.conversations.first?.isPinned, true)
         await waitPinned(true)
         XCTAssertTrue(store.setConversationPinned(id: conversation.id, pinned: false))
-        NSLog("PINDBG 5 setPinned false done")
         XCTAssertNil(store.conversations.first?.pinnedAt)
         await waitPinned(false)
         XCTAssertFalse(store.setConversationPinned(id: UUID(), pinned: true))
-        NSLog("PINDBG 6 end")
     }
     @MainActor
     func testDeferredSaveWritesSnapshotInBackground() async {
@@ -1771,6 +1765,12 @@ final class AIFeatureTests: XCTestCase {
 
         // 重命名：去首尾空白、标记自定义、落盘后重读不丢
         XCTAssertTrue(store.renameConversation(id: conversation.id, title: "  我的巡检  "))
+        // save() 异步落盘：等在途写清零再重读断言
+        let renameDeadline = Date().addingTimeInterval(5)
+        while store.hasPendingSave, Date() < renameDeadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
         let reloaded = AIStore(defaults: defaults)
         XCTAssertEqual(reloaded.conversations.first?.title, "我的巡检")
         XCTAssertEqual(reloaded.conversations.first?.titleIsCustom, true)
