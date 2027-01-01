@@ -38,6 +38,201 @@ final class AIStore: ObservableObject {
     /// 已删除会话的墓碑：删除后旧引擎的在途任务再 upsert 也不复活。
     /// 备份恢复 reload 时清空（恢复回来的同 id 会话照常入库）。
     private var deletedConversationIDs: Set<UUID> = []
+    /// 落盘串行队列：全量 JSON 编码（含附件全文/base64）放后台，
+    /// 发送路径不再主线程连调三次 save() 整屏空白数秒。
+    /// QoS 用 userInitiated 不用 utility：落盘是用户数据时效
+    /// 路径，utility 在系统繁忙/模拟器上可被降级饿死数秒，
+    /// flush 后在途标记迟迟不清、续写迟迟不启动（CI 实测）。
+    private let saveQueue = DispatchQueue(label: "natssh.ai.save",
+                                          qos: .userInitiated)
+    private var deferredSaveDepth = 0
+    private var deferredSaveDirty = false
+    /// 待写快照只留最新一份：流式 upsert 高频触发时逐份
+    /// 全量快照排队会积压（每份含附件全文/base64），新快照
+    /// 直接覆盖旧的，节流到期只写最新。
+    private var pendingSaveSnapshot: SaveSnapshot?
+    private var pendingSaveTask: Task<Void, Never>?
+    /// 后台写进行中：期间新快照只留最新一份等写完再写，
+    /// 不逐份排队全量编码，也不阻塞主线程等待。
+    /// 线程安全盒：写线程写完立即清，不等 MainActor 完成
+    /// 回调——回调被主线程繁忙/同步自旋饿住时，数据已
+    /// 落达而 hasPendingSave 仍假阳性、续写也不启动。
+    private let saveWriteInFlight = SaveInFlightBox()
+    /// 落盘代次：备份恢复前递增作废在途旧快照写。写线程
+    /// 逐键写前校验代次，旧代次立即停写，不覆盖恢复数据。
+    private let saveGeneration = SaveGenerationBox()
+    /// 写互斥锁：护代次复核+单键 set 原子性，备份恢复
+    /// 排空也靠它。全部写已串行在 saveQueue，锁不再是
+    /// 同步/异步写之间的顺序机制。
+    private let saveWriteLock = SaveWriteLockBox()
+    /// flush 保活：进后台时若最新份还在排队等在途写完，
+    /// 保活撑到续写完成才结束，不只保当前一份。
+    private var flushKeeper: BackgroundTaskKeeper?
+    /// 是否有待写/在途快照（进后台 flush / 测试判定）：
+    /// 在途写未落完也算有待写，不假阴性。
+    var hasPendingSave: Bool {
+        pendingSaveSnapshot != nil || deferredSaveDirty
+            || saveWriteInFlight.value
+    }
+
+    /// 线程安全在途计数盒：主线程派写递增、写线程写完
+    /// 递减。计数而非布尔：save() 异步写可排在 coalesced
+    /// 在途写之后，两份同时在途时先写完的一份清布尔会
+    /// 让 hasPendingSave 假阴性、flush 保活提前结束。
+    private final class SaveInFlightBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Bool { lock.lock(); defer { lock.unlock() }; return count > 0 }
+        func begin() { lock.lock(); count += 1; lock.unlock() }
+        func end() { lock.lock(); count = max(0, count - 1); lock.unlock() }
+    }
+
+    /// 线程安全代次盒：主线程递增、写队列逐键校验。
+    private final class SaveGenerationBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        var current: Int { lock.lock(); defer { lock.unlock() }; return value }
+        func bump() { lock.lock(); value += 1; lock.unlock() }
+        func isCurrent(_ generation: Int) -> Bool { current == generation }
+    }
+
+    /// 线程安全写锁盒：只护「代次校验 + 单键 defaults.set」
+    /// 这一小段临界区，JSON 编码在锁外完成。全部写串行在
+    /// saveQueue 后锁只剩原子性与恢复排空用途；CI 置顶
+    /// 测试挂死环不在锁本身（两轮改锁未解），真环是主
+    /// 线程同步写与后台异步写并发 set 同一 suite，见 save()。
+    private final class SaveWriteLockBox: @unchecked Sendable {
+        private let lock = NSLock()
+        func withLock(_ body: () -> Void) {
+            lock.lock()
+            defer { lock.unlock() }
+            body()
+        }
+        /// 排空：等正在进行的一键 set 结束即可。代次已递增
+        /// 时在途写下一键锁内校验即停，不再落旧数据。
+        func drain() { withLock {} }
+    }
+
+    /// 发送等关键路径批量落盘：期间 save() 只记脏，结束时
+    /// 合并为最新快照节流写，不阻塞首屏渲染。
+    func beginDeferredSave() { deferredSaveDepth += 1 }
+    func endDeferredSave() {
+        deferredSaveDepth = max(0, deferredSaveDepth - 1)
+        guard deferredSaveDepth == 0, deferredSaveDirty else { return }
+        deferredSaveDirty = false
+        enqueueCoalescedSave()
+    }
+
+    /// 只留最新快照 + 节流：已有待写任务时只覆盖快照，
+    /// 不再排新任务；到期写最新一份。
+    private func enqueueCoalescedSave() {
+        pendingSaveSnapshot = makeSaveSnapshot()
+        guard pendingSaveTask == nil else { return }
+        pendingSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            self.flushPendingSave()
+        }
+    }
+
+    /// 立即写最新待写快照（进后台/退出前调用）：取消节流
+    /// 等待，后台保活写完才结束，发送后切后台杀进程不丢。
+    func flushPendingSave() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        // 最新份可能排在在途写之后：保活撑到全部写完，
+        // 进后台后系统不挂起丢掉排队的那份。
+        if hasPendingSave, flushKeeper == nil {
+            let keeper = BackgroundTaskKeeper()
+            keeper.begin(name: "natssh.ai.save.flushAll")
+            flushKeeper = keeper
+        }
+        startPendingSaveWrite()
+        if !hasPendingSave {
+            flushKeeper?.end()
+            flushKeeper = nil
+        }
+    }
+
+    /// 备份恢复前调用：作废全部待写/在途旧快照并排空写
+    /// 队列，之后恢复写入 defaults 不会被旧快照覆盖回去。
+    func prepareForRestore() {
+        saveGeneration.bump()
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        pendingSaveSnapshot = nil
+        deferredSaveDirty = false
+        // 只排空正在进行的一键 set；编码在锁外，代次已递增，
+        // 已排队未启动的旧写启动后代次校验即停，不覆盖恢复。
+        // 不 saveQueue.sync 排空整队：在途写代次校验即停，
+        // 排队旧写启动后同样停，恢复写入不被覆盖。
+        saveWriteLock.drain()
+    }
+
+    /// 后台写最新待写快照：主线程只交快照不等编码完成。
+    /// 写进行中又来新快照时只留最新，写完自动续写，
+    /// 顺序由串行队列 + 单飞保证，旧快照不覆盖新数据。
+    private func startPendingSaveWrite() {
+        guard !saveWriteInFlight.value else { return }
+        let snapshot: SaveSnapshot
+        if deferredSaveDirty {
+            // deferred 变更比待写快照新：现取最新状态，
+            // 不能写旧快照再清脏标记把新变更丢掉。
+            snapshot = makeSaveSnapshot()
+        } else if let pending = pendingSaveSnapshot {
+            snapshot = pending
+        } else {
+            return
+        }
+        pendingSaveSnapshot = nil
+        deferredSaveDirty = false
+        dispatchSaveWrite(snapshot)
+    }
+
+    /// 派一份快照到串行 saveQueue 异步写：coalesced 与
+    /// save() 共用同一套在途计数/保活/完成回调。主线程
+    /// 只交快照立即返回，绝不同步等待——CI 置顶测试
+    /// 检查点定位挂死在 setConversationPinned→save()
+    /// 同步等待段（saveQueue.sync 等在途写），异步派写
+    /// 后主线程不被占，等待方（轮询/flush）能推进。
+    /// 顺序由串行队列保证；代次作废旧快照语义不变。
+    private func dispatchSaveWrite(_ snapshot: SaveSnapshot) {
+        saveWriteInFlight.begin()
+        let defaults = self.defaults
+        let generation = self.saveGeneration
+        let writeLock = self.saveWriteLock
+        let inFlight = self.saveWriteInFlight
+        // 每份写各自保活：并发 flush 不共用 keeper，
+        // 先写完的一份 end 不误杀后一份的后台时间。
+        let keeper = BackgroundTaskKeeper()
+        keeper.begin(name: "natssh.ai.save.flush")
+        saveQueue.async {
+            Self.writeSaveSnapshot(snapshot, to: defaults,
+                                   generation: generation,
+                                   writeLock: writeLock)
+            // 写完立即递减在途计数，不等主线程回调、也不被
+            // keeper.end()（UIKit 调用）挡在前面：计数只
+            // 表示写本身在途，数据落达即减，名实一致。
+            inFlight.end()
+            Task { @MainActor [weak self] in
+                // keeper 在主线程 end，不占用串行写队列，
+                // 续写不被 UIKit 调用堵在队列后面。
+                keeper.end()
+                guard let self else { return }
+                // 写期间又有新快照/脏标记：续写最新一份
+                // （startPendingSaveWrite 内单飞守卫防重复；
+                // 仍有其它写在途时守卫拦下，待其回调续写）。
+                if self.pendingSaveSnapshot != nil
+                    || self.deferredSaveDirty {
+                    self.startPendingSaveWrite()
+                }
+                if !self.hasPendingSave {
+                    self.flushKeeper?.end()
+                    self.flushKeeper = nil
+                }
+            }
+        }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -99,7 +294,7 @@ final class AIStore: ObservableObject {
             if conversations.contains(where: { $0.id == conversation.id }) {
                 conversations.removeAll { $0.id == conversation.id }
                 openChatIDs.removeAll { $0 == conversation.id }
-                save()
+                saveCoalesced()
             }
             return
         }
@@ -123,7 +318,7 @@ final class AIStore: ObservableObject {
             conversations.insert(c, at: 0)
         }
         conversations.sort { $0.updatedAt > $1.updatedAt }
-        save()
+        saveCoalesced()
     }
 
     /// 重命名会话并持久化。空标题（去空白后为空）不保存、原标题不变，
@@ -190,13 +385,13 @@ final class AIStore: ObservableObject {
     func markOpen(_ conversationID: UUID) {
         if !openChatIDs.contains(conversationID) {
             openChatIDs.append(conversationID)
-            save()
+            saveCoalesced()
         }
     }
 
     func closeChat(_ conversationID: UUID) {
         openChatIDs.removeAll { $0 == conversationID }
-        save()
+        saveCoalesced()
     }
 
     var openConversations: [AIConversation] {
@@ -268,7 +463,7 @@ final class AIStore: ObservableObject {
             modelUsageStats, providerID: provider.id,
             providerName: provider.name, model: provider.selectedModel,
             usage: usage)
-        save()
+        saveCoalesced()
     }
 
     // MARK: - MCP 服务器
@@ -604,6 +799,12 @@ final class AIStore: ObservableObject {
     /// 备份恢复后热刷新：先清内存再重读，备份里没有的项不残留旧值，
     /// 免得恢复后还要重启 App、或旧内存下一次 save 把恢复数据盖回去。
     func reloadFromDefaults() {
+        // 恢复数据为准：待写旧快照作废，不在恢复后覆盖回去；
+        // 后台写进行中则等它落完再读，避免读到写一半的旧值
+        // 后又被在途写覆盖（恢复是显式操作，只此一处等待）。
+        // 代次递增作废在途旧写（逐键校验停写），再排空
+        // 队列后读恢复数据；在途写不会落完覆盖恢复值。
+        prepareForRestore()
         let candidates = AIAttachmentFileStore.storedPaths(
             in: conversations)
         load()
@@ -721,41 +922,133 @@ final class AIStore: ObservableObject {
         modelUsageStats = (decodeList(key: "ai.usageStats.v1") as [ModelUsageStat]?) ?? []
     }
 
+    private struct SaveSnapshot {
+        var generation: Int
+        var providers: [AIProviderConfig]
+        var activeProviderID: UUID?
+        var settings: AIChatSettings
+        var conversations: [AIConversation]
+        var skills: [AISkill]
+        var sentMessages: [AISentMessage]
+        var memories: [AIMemoryEntry]
+        var contextFiles: [AIContextFile]
+        var profiles: AIChatProfiles
+        var mcpServers: [AIMCPServerConfig]
+        var openChatIDs: [UUID]
+        var modelUsageStats: [ModelUsageStat]
+    }
+
+    private func makeSaveSnapshot() -> SaveSnapshot {
+        SaveSnapshot(generation: saveGeneration.current,
+                     providers: providers,
+                     activeProviderID: activeProviderID,
+                     settings: settings, conversations: conversations,
+                     skills: skills, sentMessages: sentMessages,
+                     memories: memories,
+                     contextFiles: AIContextFileLogic.normalized(contextFiles),
+                     profiles: profiles, mcpServers: mcpServers,
+                     openChatIDs: openChatIDs,
+                     modelUsageStats: modelUsageStats)
+    }
+
+    private nonisolated static func writeSaveSnapshot(
+        _ snapshot: SaveSnapshot, to defaults: UserDefaults,
+        generation: SaveGenerationBox, writeLock: SaveWriteLockBox) {
+        // 编码在锁外、逐键进行：旧快照任一键编码前发现
+        // 代次过期立即停写；锁内只做代次复核 + 单键 set，
+        // 复核与 set 原子，同步写递增代次后旧快照不可能
+        // 再落任何一键覆盖新数据。本函数只在 saveQueue
+        // 串行执行（同步 save 经 sync 派入），无并发 set。
+        func write<T: Encodable>(_ value: T, key: String) -> Bool {
+            guard generation.isCurrent(snapshot.generation) else {
+                return false
+            }
+            // 编码失败跳过该键继续其余键，与此前口径一致
+            guard let data = try? JSONEncoder().encode(value) else {
+                return true
+            }
+            var current = false
+            writeLock.withLock {
+                guard generation.isCurrent(snapshot.generation) else {
+                    return
+                }
+                defaults.set(data, forKey: key)
+                current = true
+            }
+            return current
+        }
+        guard write(snapshot.providers, key: "ai.providers.v1") else {
+            return
+        }
+        var idCurrent = false
+        writeLock.withLock {
+            guard generation.isCurrent(snapshot.generation) else {
+                return
+            }
+            defaults.set(snapshot.activeProviderID?.uuidString,
+                         forKey: "ai.activeProviderID")
+            idCurrent = true
+        }
+        guard idCurrent else { return }
+        guard write(snapshot.settings, key: "ai.settings.v1") else {
+            return
+        }
+        guard write(snapshot.conversations,
+                    key: "ai.conversations.v1") else { return }
+        guard write(snapshot.skills, key: "ai.skills.v1") else {
+            return
+        }
+        guard write(snapshot.sentMessages,
+                    key: "ai.sentMessages.v1") else { return }
+        guard write(snapshot.memories, key: "ai.memories.v1") else {
+            return
+        }
+        guard write(snapshot.contextFiles,
+                    key: "ai.contextFiles.v1") else { return }
+        guard write(snapshot.profiles, key: "ai.profiles.v1") else {
+            return
+        }
+        guard write(snapshot.mcpServers,
+                    key: "ai.mcpServers.v1") else { return }
+        guard write(snapshot.openChatIDs,
+                    key: "ai.openChatIDs.v1") else { return }
+        _ = write(snapshot.modelUsageStats, key: "ai.usageStats.v1")
+    }
+
+    /// 低频普通路径（改名/置顶/删除/上下文导入/设置变更等）：
+    /// 内存状态先更新，快照派串行 saveQueue 异步写，主线程
+    /// 不再同步等待落盘——CI 置顶测试 检查点定位挂死在
+    /// 此同步等待段。defaults 最终落达由串行队列保证，
+    /// 在途计数+保活纳入 flushPendingSave/hasPendingSave，
+    /// 进后台 flush 不丢。先递增代次作废在途/排队旧快照
+    /// （逐键锁内复核即停），旧快照不覆盖新数据。
+    /// 语义变化：返回时 defaults 可能尚是旧值，立即重读
+    /// defaults 的路径须等 hasPendingSave 清零（恢复路径
+    /// 走 prepareForRestore 作废旧写，不依赖此语义）。
     private func save() {
-        if let data = try? JSONEncoder().encode(providers) {
-            defaults.set(data, forKey: "ai.providers.v1")
+        if deferredSaveDepth > 0 {
+            deferredSaveDirty = true
+            return
         }
-        defaults.set(activeProviderID?.uuidString, forKey: "ai.activeProviderID")
-        if let data = try? JSONEncoder().encode(settings) {
-            defaults.set(data, forKey: "ai.settings.v1")
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        pendingSaveSnapshot = nil
+        deferredSaveDirty = false
+        saveGeneration.bump()
+        dispatchSaveWrite(makeSaveSnapshot())
+    }
+
+    /// 高频路径（流式 upsert/用量记录）：只交最新快照合并
+    /// 异步写，不阻塞首屏与流式渲染。进后台由
+    /// flushPendingSave 保活写完。
+    private func saveCoalesced() {
+        if deferredSaveDepth > 0 {
+            deferredSaveDirty = true
+            return
         }
-        if let data = try? JSONEncoder().encode(conversations) {
-            defaults.set(data, forKey: "ai.conversations.v1")
-        }
-        if let data = try? JSONEncoder().encode(skills) {
-            defaults.set(data, forKey: "ai.skills.v1")
-        }
-        if let data = try? JSONEncoder().encode(sentMessages) {
-            defaults.set(data, forKey: "ai.sentMessages.v1")
-        }
-        if let data = try? JSONEncoder().encode(memories) {
-            defaults.set(data, forKey: "ai.memories.v1")
-        }
-        if let data = try? JSONEncoder().encode(
-            AIContextFileLogic.normalized(contextFiles)) {
-            defaults.set(data, forKey: "ai.contextFiles.v1")
-        }
-        if let data = try? JSONEncoder().encode(profiles) {
-            defaults.set(data, forKey: "ai.profiles.v1")
-        }
-        if let data = try? JSONEncoder().encode(mcpServers) {
-            defaults.set(data, forKey: "ai.mcpServers.v1")
-        }
-        if let data = try? JSONEncoder().encode(openChatIDs) {
-            defaults.set(data, forKey: "ai.openChatIDs.v1")
-        }
-        if let data = try? JSONEncoder().encode(modelUsageStats) {
-            defaults.set(data, forKey: "ai.usageStats.v1")
-        }
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        pendingSaveSnapshot = makeSaveSnapshot()
+        startPendingSaveWrite()
     }
 }

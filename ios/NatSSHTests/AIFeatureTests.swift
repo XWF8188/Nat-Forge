@@ -327,7 +327,7 @@ final class AIFeatureTests: XCTestCase {
         // 连续文本块合并为单个富文本：跨段落选择/全选的前提
         let md = "# 标题\n第一段 **粗体**\n- 甲\n- 乙\n> 引用\n最后一段"
         let blocks = AIMarkdownParser.parse(md)
-        let attr = AIMarkdownTextRun.attributed(blocks: blocks)
+        let attr = AIMarkdownTextRun.attributed(text: md, segmentIndex: 0, blocks: blocks)
         let plain = attr.string
         XCTAssertTrue(plain.contains("标题"))
         XCTAssertTrue(plain.contains("第一段 粗体"))
@@ -337,7 +337,7 @@ final class AIFeatureTests: XCTestCase {
         // 段落间有换行分隔，复制出来不粘连
         XCTAssertTrue(plain.contains("标题\n第一段"))
         // 缓存同一对象：滚动重绘不重建、不打断选择
-        XCTAssertTrue(AIMarkdownTextRun.attributed(blocks: blocks) === attr)
+        XCTAssertTrue(AIMarkdownTextRun.attributed(text: md, segmentIndex: 0, blocks: blocks) === attr)
     }
 
     func testToolMessageFieldsRoundTripAndOldJSON() throws {
@@ -583,411 +583,96 @@ final class AIFeatureTests: XCTestCase {
             distanceFromBottom: AIScrollBottomLogic.showThreshold, wasNearBottom: true))
     }
 
-    func testStreamFollowBottomStateMachine() {
-        // 流式长高/程序滚动离底（idle）：跟随不被关，镜头继续跟输出
+    func testScrollFollowBottomV1013Logic() {
+        // 非用户滚动（程序滚动/内容长高/键盘缩放）不改跟随
         XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 500, phase: .idle))
+            current: true, distanceFromBottom: 600,
+            userScrolling: false))
         XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 0, phase: .idle),
-            "非用户滚动也不擅自恢复跟随")
-        // 用户拖动上滑查看历史：离底超过阈值停跟随，不强拉
+            current: false, distanceFromBottom: 0,
+            userScrolling: false))
+        // 用户上滑离底停跟随，滑回底部附近恢复
         XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 31, phase: .interacting))
-        XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 500, phase: .interacting))
-        // 用户拖动滑回底部附近：恢复跟随
+            current: true, distanceFromBottom: 200,
+            userScrolling: true))
         XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 30, phase: .interacting))
-        XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 0, phase: .interacting))
-        // 惯性阶段不关跟随：流式长高拉大距底与惯性重叠不误判
-        XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 500, phase: .decelerating),
-            "生成中长高+惯性不关跟随")
-        XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 500, phase: .decelerating))
-        // 惯性滑回底部附近：恢复跟随
-        XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 10, phase: .decelerating))
-        // 停稳后距底超 30 即关：轻 flick 靠惯性停在距底 60 也是
-        // 手动上滑，不滞回保持跟随被强拉回底部；停在 30 内恢复
-        XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 91, phase: .settled))
-        XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 60, phase: .settled))
-        XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 31, phase: .settled))
-        XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 30, phase: .settled))
-        // tracking 按住未移动（长按菜单/按住阅读）不改变跟随，
-        // 内容长高拉大距底不误关，也不擅自恢复
-        XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 500, phase: .tracking))
-        XCTAssertFalse(AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 0, phase: .tracking))
-        // 停稳补滚只在距底 30 以内，停更远不强拉
-        XCTAssertTrue(AIScrollBottomLogic.shouldScrollAfterSettle(
-            distanceFromBottom: 30))
-        XCTAssertFalse(AIScrollBottomLogic.shouldScrollAfterSettle(
-            distanceFromBottom: 31))
-        XCTAssertFalse(AIScrollBottomLogic.shouldScrollAfterSettle(
-            distanceFromBottom: 60))
-        // 自动滚底：跟随开且用户不在滚动中才滚，滚动中不抢位置
+            current: false, distanceFromBottom: 10,
+            userScrolling: true))
+        // 自动滚底：跟随开且用户不在滚动中
         XCTAssertTrue(AIScrollBottomLogic.shouldAutoScroll(
             followBottom: true, userScrolling: false))
         XCTAssertFalse(AIScrollBottomLogic.shouldAutoScroll(
             followBottom: true, userScrolling: true))
         XCTAssertFalse(AIScrollBottomLogic.shouldAutoScroll(
             followBottom: false, userScrolling: false))
-        // 手动滚底通道：已贴底跳过不与锚底双通道抢目标，
-        // 镜头确实落后才补滚；force 离散事件绕过距底检查
-        XCTAssertFalse(AIScrollBottomLogic.shouldManualScrollToBottom(
-            followBottom: true, userScrolling: false, distanceFromBottom: 0))
-        XCTAssertFalse(AIScrollBottomLogic.shouldManualScrollToBottom(
+        // 运行中锁底：锁底态贴，手动上滑停看后生成
+        // 内容不强拉，松手停稳不自动恢复；滑回底部
+        // （followBottom 恢复）才再锁
+        XCTAssertTrue(AIScrollBottomLogic.shouldAutoScroll(
             followBottom: true, userScrolling: false,
-            distanceFromBottom: AIScrollBottomLogic.manualScrollSkipDistance))
-        XCTAssertTrue(AIScrollBottomLogic.shouldManualScrollToBottom(
-            followBottom: true, userScrolling: false, distanceFromBottom: 60))
-        XCTAssertTrue(AIScrollBottomLogic.shouldManualScrollToBottom(
-            followBottom: true, userScrolling: false, distanceFromBottom: 0,
-            force: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldManualScrollToBottom(
-            followBottom: true, userScrolling: true, distanceFromBottom: 60,
-            force: true),
-            "用户滚动中 force 也不抢位置")
-        XCTAssertFalse(AIScrollBottomLogic.shouldManualScrollToBottom(
-            followBottom: false, userScrolling: false, distanceFromBottom: 60,
-            force: true))
-        // 落点校验：没真落底才补滚，用户滚动/跟随关不补
-        XCTAssertTrue(AIScrollBottomLogic.shouldRetryLanding(
-            followBottom: true, userScrolling: false, distanceFromBottom: 120))
-        XCTAssertFalse(AIScrollBottomLogic.shouldRetryLanding(
-            followBottom: true, userScrolling: false, distanceFromBottom: 0))
-        XCTAssertFalse(AIScrollBottomLogic.shouldRetryLanding(
-            followBottom: true, userScrolling: true, distanceFromBottom: 120))
-        XCTAssertFalse(AIScrollBottomLogic.shouldRetryLanding(
-            followBottom: false, userScrolling: false, distanceFromBottom: 120))
-        // 落点校验首查不通过不提前放弃：跟随仍开就继续第二次复查，
-        // 跟随被关或已是最后一次才停
-        XCTAssertTrue(AIScrollBottomLogic.shouldContinueLandingChecks(
-            followBottom: true, isLastCheck: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldContinueLandingChecks(
-            followBottom: false, isLastCheck: false),
-            "用户上滑关跟随后放弃后续校验")
-        XCTAssertFalse(AIScrollBottomLogic.shouldContinueLandingChecks(
-            followBottom: true, isLastCheck: true))
-    }
-
-    func testPinToBottomTimerLogic() {
-        // 生成中+跟随开+用户未滚动+超一屏+无停稳判定：钉
-        XCTAssertTrue(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: false))
-        // 生成结束停钉
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: false, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: false))
-        // 手动上滑关跟随停钉，不强拉
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: false, userScrolling: false,
-            contentFits: false, settlePending: false))
-        // 手指滚动/按住中暂停，不与手势抢位置
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: true,
-            contentFits: false, settlePending: false))
-        // 欢迎区一屏放得下不钉，保持顶锚
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: true, settlePending: false))
-        // 停稳判定待执行让路，轻 flick 不被钉回底部
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: true))
-        // 签名变化一律滚，不信距底低报（估算高度误判已贴底）
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePin(
-            distanceFromBottom: 0, signatureChanged: true))
-        // 签名没变但距底仍超容差：继续滚让实测高度收敛
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePin(
-            distanceFromBottom: 120, signatureChanged: false))
-        // 已贴底且无新内容：跳过无意义重复滚动
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePin(
-            distanceFromBottom: 0, signatureChanged: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePin(
-            distanceFromBottom: 2, signatureChanged: false))
-        // 轻 flick 停稳判定未执行窗口（已位移待判定）不钉，
-        // 判定关跟随前不被拉回；停稳闩锁 settledAway 后不钉
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: false,
-            settleAwaiting: true),
-            "停稳判定前钉底会把轻 flick 拉回")
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: false,
-            settledAway: true),
-            "停稳距底超 30 闩锁后不钉")
-        // 生成中长高不误关：idle 阶段距底再大跟随不变，
-        // 闩锁只由用户停稳判定置位（纯逻辑层 idle 不关）
-        XCTAssertTrue(AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 900, phase: .idle))
-        // 单通道：生成中钉底运行时签名/高度滚底让路，force 不让
-        XCTAssertTrue(AIScrollBottomLogic.shouldYieldToPin(
-            isGenerating: true, pinRunning: true, force: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldYieldToPin(
-            isGenerating: true, pinRunning: true, force: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldYieldToPin(
-            isGenerating: false, pinRunning: true, force: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldYieldToPin(
-            isGenerating: true, pinRunning: false, force: false))
-        // 收敛盲区：签名不变+距底低报，周期强制执行一拍
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePin(
-            distanceFromBottom: 0, signatureChanged: false,
-            ticksSinceExecute: AIScrollBottomLogic.pinForceEveryTicks))
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePin(
-            distanceFromBottom: 0, signatureChanged: false,
-            ticksSinceExecute: AIScrollBottomLogic.pinForceEveryTicks - 1))
-        // 结束落点复查覆盖晚修正：第 3 次强制补滚
-        XCTAssertEqual(AIScrollBottomLogic.landingCheckDelaysMs.count, 4)
-        XCTAssertTrue(AIScrollBottomLogic.shouldForceLanding(checkIndex: 2))
-        XCTAssertFalse(AIScrollBottomLogic.shouldForceLanding(checkIndex: 0))
-        // 切入生成中会话 reset 后补启动钉底；非生成不启动
-        XCTAssertTrue(AIScrollBottomLogic.shouldRestartPinAfterReset(
             isGenerating: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldRestartPinAfterReset(
-            isGenerating: false))
-        // userScrolling 卡真自愈：idle 残留复位，拖动/按住不复位
-        XCTAssertTrue(AIScrollBottomLogic.shouldHealUserScrolling(
-            userScrolling: true, phase: .idle))
-        XCTAssertFalse(AIScrollBottomLogic.shouldHealUserScrolling(
-            userScrolling: true, phase: .interacting))
-        XCTAssertFalse(AIScrollBottomLogic.shouldHealUserScrolling(
-            userScrolling: true, phase: .tracking))
-        XCTAssertFalse(AIScrollBottomLogic.shouldHealUserScrolling(
-            userScrolling: false, phase: .idle))
-    }
-
-    /// 闩锁集成序列：按视图层真实顺序模拟停稳置闩锁 →
-    /// setFollowBottom 同步（不清闩锁）→ 下一拍钉底判定，
-    /// 及三条清闩锁路径与生成长高不置闩锁。
-    func testSettledAwayLatchSequence() {
-        // 轻 flick 停稳距底 60：置闩锁，跟随关，下一拍不钉
-        var settledAway = AIScrollBottomLogic.settledAwayAfterSettle(
-            distanceFromBottom: 60)
-        var follow = AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 60, phase: .settled)
-        XCTAssertTrue(settledAway)
-        XCTAssertFalse(follow)
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: follow, userScrolling: false,
-            contentFits: false, settlePending: false,
-            settledAway: settledAway),
-            "停稳 60pt 闩锁仍真，下一拍不拉回")
-        // 即使跟随被其它路径置回 true，闩锁未清仍不钉
-        XCTAssertFalse(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: false,
-            settledAway: settledAway),
-            "通用 setFollowBottom(true) 不清闩锁")
-        // 生成长高（idle 距底拉大）不置闩锁、不清闩锁
-        XCTAssertFalse(AIScrollBottomLogic.shouldClearSettledAwayOnScroll(
-            distanceFromBottom: 0, phase: .idle))
-        XCTAssertFalse(AIScrollBottomLogic.shouldClearSettledAwayOnScroll(
-            distanceFromBottom: 0, phase: .tracking))
-        follow = AIScrollBottomLogic.followBottom(
-            current: true, distanceFromBottom: 900, phase: .idle)
-        XCTAssertTrue(follow, "生成长高不关跟随")
-        // 滑回距底 30 内（拖动/惯性/停稳）清闩锁恢复钉底
-        for phase in [AIScrollBottomLogic.UserPhase.interacting,
-                      .decelerating, .settled] {
-            XCTAssertTrue(AIScrollBottomLogic
-                .shouldClearSettledAwayOnScroll(
-                    distanceFromBottom: 30, phase: phase))
-            XCTAssertFalse(AIScrollBottomLogic
-                .shouldClearSettledAwayOnScroll(
-                    distanceFromBottom: 31, phase: phase))
-        }
-        settledAway = false  // 几何回调滑回清位
-        follow = AIScrollBottomLogic.followBottom(
-            current: false, distanceFromBottom: 10, phase: .decelerating)
-        XCTAssertTrue(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: follow, userScrolling: false,
-            contentFits: false, settlePending: false,
-            settledAway: settledAway),
-            "滑回 30 内清闩锁后恢复钉底")
-        // 停稳 30 内不清跟随且闩锁清位
-        XCTAssertFalse(AIScrollBottomLogic.settledAwayAfterSettle(
-            distanceFromBottom: 30))
-        XCTAssertTrue(AIScrollBottomLogic.settledAwayAfterSettle(
-            distanceFromBottom: 31))
-        // 点浮钮/发新消息：视图层 resumeFollowBottom 显式清
-        // 闩锁+开跟随（纯逻辑层以清位后判定钉底验证）
-        settledAway = AIScrollBottomLogic.settledAwayAfterSettle(
-            distanceFromBottom: 60)
-        settledAway = false  // resumeFollowBottom
-        XCTAssertTrue(AIScrollBottomLogic.shouldPinToBottom(
-            isGenerating: true, followBottom: true, userScrolling: false,
-            contentFits: false, settlePending: false,
-            settledAway: settledAway),
-            "浮钮/新消息清闩锁后恢复钉底")
-    }
-
-    func testSystemBottomAnchorLogic() {
-        // 生成中（含思考阶段 isStreaming 全程）跟随开未闩锁：
-        // 系统锚底启用，突发长高由系统维持贴底
-        XCTAssertTrue(AIScrollBottomLogic.shouldAnchorBottom(
-            isGenerating: true, followBottom: true, settledAway: false))
-        // 手动上滑关跟随/停稳闩锁/非生成：锚底禁用不强拉
-        XCTAssertFalse(AIScrollBottomLogic.shouldAnchorBottom(
-            isGenerating: true, followBottom: false, settledAway: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldAnchorBottom(
-            isGenerating: true, followBottom: true, settledAway: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldAnchorBottom(
-            isGenerating: false, followBottom: true, settledAway: false))
-        // P1 逃逸：用户真实位移中锚底禁用，快速输出时上滑
-        // 一次即可逃出，不被锚定钉死绑定永不离开哨兵
-        XCTAssertFalse(AIScrollBottomLogic.shouldAnchorBottom(
-            isGenerating: true, followBottom: true, settledAway: false,
-            userDisplacing: true))
-        // 逃逸判定：拖动/惯性位移超 30 关跟随；30 内不逃、
-        // 按住/长高不逃、非用户位移不逃
-        XCTAssertTrue(AIScrollBottomLogic.shouldEscapeFollow(
-            distanceFromBottom: 60, phase: .interacting,
-            userDisplaced: true))
-        XCTAssertTrue(AIScrollBottomLogic.shouldEscapeFollow(
-            distanceFromBottom: 60, phase: .decelerating,
-            userDisplaced: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldEscapeFollow(
-            distanceFromBottom: 30, phase: .interacting,
-            userDisplaced: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldEscapeFollow(
-            distanceFromBottom: 60, phase: .tracking,
-            userDisplaced: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldEscapeFollow(
-            distanceFromBottom: 60, phase: .idle,
-            userDisplaced: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldEscapeFollow(
-            distanceFromBottom: 60, phase: .interacting,
-            userDisplaced: false))
-        // scrollPosition 绑定离开哨兵：拖动/惯性且距底超 30
-        // 判定手动上滑；微滑数 pt 不误关跟随
+        XCTAssertFalse(AIScrollBottomLogic.shouldAutoScroll(
+            followBottom: false, userScrolling: false,
+            isGenerating: true))
+        XCTAssertFalse(AIScrollBottomLogic.shouldAutoScroll(
+            followBottom: true, userScrolling: true,
+            isGenerating: true))
+        XCTAssertTrue(AIScrollBottomLogic.shouldForceLockBottom(
+            isFollowing: true, isGenerating: true,
+            userScrolling: false))
+        XCTAssertFalse(AIScrollBottomLogic.shouldForceLockBottom(
+            isFollowing: false, isGenerating: true,
+            userScrolling: false))
+        XCTAssertFalse(AIScrollBottomLogic.shouldForceLockBottom(
+            isFollowing: true, isGenerating: true,
+            userScrolling: true))
+        XCTAssertFalse(AIScrollBottomLogic.shouldForceLockBottom(
+            isFollowing: true, isGenerating: false,
+            userScrolling: false))
+        // 初始锚：新聊天顶锚不回落，历史切回底锚锁底
         XCTAssertTrue(AIScrollBottomLogic
-            .shouldUnfollowOnScrollPositionChange(
-                newIsBottomSentinel: false, phase: .interacting,
-                distanceFromBottom: 60))
-        XCTAssertTrue(AIScrollBottomLogic
-            .shouldUnfollowOnScrollPositionChange(
-                newIsBottomSentinel: false, phase: .decelerating,
-                distanceFromBottom: 31))
+            .shouldUseTopInitialAnchor(isEmpty: true))
         XCTAssertFalse(AIScrollBottomLogic
-            .shouldUnfollowOnScrollPositionChange(
-                newIsBottomSentinel: false, phase: .interacting,
-                distanceFromBottom: 5))
-        XCTAssertFalse(AIScrollBottomLogic
-            .shouldUnfollowOnScrollPositionChange(
-                newIsBottomSentinel: false, phase: .decelerating,
-                distanceFromBottom: 30))
-        // 程序滚动/长高/按住引起的绑定变化不关跟随
-        for phase in [AIScrollBottomLogic.UserPhase.idle, .tracking,
-                      .settled] {
-            XCTAssertFalse(AIScrollBottomLogic
-                .shouldUnfollowOnScrollPositionChange(
-                    newIsBottomSentinel: false, phase: phase,
-                    distanceFromBottom: 60))
-        }
-        // 绑定仍在哨兵（滑回重绑）不关跟随
-        XCTAssertFalse(AIScrollBottomLogic
-            .shouldUnfollowOnScrollPositionChange(
-                newIsBottomSentinel: true, phase: .interacting,
-                distanceFromBottom: 60))
-        // 定时兜底：真落后超 90 立即补滚；落后 50-89 且有
-        // 新输出（签名变化）补滚不留盲区；无新输出不抢锚定；
-        // 已贴底不滚
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 90))
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 91))
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 2000))
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 60, signatureChanged: true))
-        XCTAssertTrue(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 89, signatureChanged: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 60, signatureChanged: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 8, signatureChanged: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldExecutePinFallback(
-            distanceFromBottom: 0, signatureChanged: true))
-        // 短会话/欢迎区顶锚不推底留白；超一屏底锚
-        XCTAssertTrue(AIScrollBottomLogic.shouldUseTopInitialAnchor(
-            contentFits: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldUseTopInitialAnchor(
-            contentFits: false))
-        // 切入正在生成会话 reset 后补绑哨兵；非生成/跟随关/
-        // 闩锁/滚动中不绑
-        XCTAssertTrue(AIScrollBottomLogic.shouldBindAfterReset(
-            isGenerating: true, followBottom: true,
-            settledAway: false, userScrolling: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindAfterReset(
-            isGenerating: false, followBottom: true,
-            settledAway: false, userScrolling: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindAfterReset(
-            isGenerating: true, followBottom: false,
-            settledAway: false, userScrolling: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindAfterReset(
-            isGenerating: true, followBottom: true,
-            settledAway: true, userScrolling: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindAfterReset(
-            isGenerating: true, followBottom: true,
-            settledAway: false, userScrolling: true))
-        // 重绑不抢手动滚动中；停稳后放行
-        XCTAssertTrue(AIScrollBottomLogic.shouldBindBottomAnchor(
-            followBottom: true, settledAway: false,
-            userScrolling: false, userDisplacing: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindBottomAnchor(
-            followBottom: true, settledAway: false,
-            userScrolling: true, userDisplacing: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindBottomAnchor(
-            followBottom: true, settledAway: false,
-            userScrolling: false, userDisplacing: true))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindBottomAnchor(
-            followBottom: false, settledAway: false,
-            userScrolling: false, userDisplacing: false))
-        XCTAssertFalse(AIScrollBottomLogic.shouldBindBottomAnchor(
-            followBottom: true, settledAway: true,
-            userScrolling: false, userDisplacing: false))
+            .shouldUseTopInitialAnchor(isEmpty: false))
     }
 
-    func testScrollCoalescer() {
-        var coalescer = AIScrollCoalescer()
-        // 首次请求排队执行
-        XCTAssertTrue(coalescer.request())
-        // 高频 token 期间重复请求不取消已排队的，只记尾随
-        XCTAssertFalse(coalescer.request())
-        XCTAssertFalse(coalescer.request())
-        // 执行后有尾随需求，再排一次持续跟随
-        var trailing = coalescer.consume()
-        XCTAssertTrue(trailing.needsTrailing)
-        XCTAssertFalse(trailing.force)
-        XCTAssertTrue(coalescer.request())
-        // 无尾随时执行完即空闲
-        trailing = coalescer.consume()
-        XCTAssertFalse(trailing.needsTrailing)
-        // 尾随中的 force 不被合并吞掉
-        XCTAssertTrue(coalescer.request())
-        XCTAssertFalse(coalescer.request(force: true))
-        XCTAssertFalse(coalescer.request())
-        trailing = coalescer.consume()
-        XCTAssertTrue(trailing.needsTrailing)
-        XCTAssertTrue(trailing.force)
-        // reset 清 pending/尾随/force，新会话不被旧请求污染
-        XCTAssertTrue(coalescer.request(force: true))
-        XCTAssertFalse(coalescer.request(force: true))
-        coalescer.reset()
-        trailing = coalescer.consume()
-        XCTAssertFalse(trailing.needsTrailing)
-        XCTAssertFalse(trailing.force)
-        XCTAssertTrue(coalescer.request())
+    func testFollowHeightChangeScenes() {
+        // 生成中长高一律贴底（文本/附件/思考）
+        XCTAssertTrue(AIScrollBottomLogic
+            .shouldFollowHeightChange(isFollowing: true,
+                                      isGenerating: true,
+                                      distanceFromBottom: 600,
+                                      heightDelta: 40))
+        // 生成结束附件卡异步长高：距底≈增量，贴底
+        XCTAssertTrue(AIScrollBottomLogic
+            .shouldFollowHeightChange(isFollowing: true,
+                                      isGenerating: false,
+                                      distanceFromBottom: 220,
+                                      heightDelta: 220))
+        // 运行结束思考折叠变矮：距底小，贴底
+        XCTAssertTrue(AIScrollBottomLogic
+            .shouldFollowHeightChange(isFollowing: true,
+                                      isGenerating: false,
+                                      distanceFromBottom: 10,
+                                      heightDelta: -180))
+        // 加载更早前置插入：距底远大于增量，不抢位
+        XCTAssertFalse(AIScrollBottomLogic
+            .shouldFollowHeightChange(isFollowing: true,
+                                      isGenerating: false,
+                                      distanceFromBottom: 2400,
+                                      heightDelta: 800))
+        // 生成中手动上滑停看：内容长高不强拉
+        XCTAssertFalse(AIScrollBottomLogic
+            .shouldFollowHeightChange(isFollowing: false,
+                                      isGenerating: true,
+                                      distanceFromBottom: 600,
+                                      heightDelta: 220))
+        // 非生成手动停看不拉回
+        XCTAssertFalse(AIScrollBottomLogic
+            .shouldFollowHeightChange(isFollowing: false,
+                                      isGenerating: false,
+                                      distanceFromBottom: 0,
+                                      heightDelta: 220))
     }
 
     // MARK: - 设置名实一致审计
@@ -1103,7 +788,7 @@ final class AIFeatureTests: XCTestCase {
 
 
     @MainActor
-    func testContextFilesImportDedupAndReset() {
+    func testContextFilesImportDedupAndReset() async {
         let suite = "context-files-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1121,6 +806,12 @@ final class AIFeatureTests: XCTestCase {
         let identity = store.contextFiles.first { $0.kind == .identity }
         XCTAssertEqual(identity?.content, "")
         XCTAssertEqual(identity?.isEnabled, false)
+        // save() 异步落盘：等在途写清零再重读断言
+        let deadline = Date().addingTimeInterval(5)
+        while store.hasPendingSave, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
         XCTAssertEqual(AIStore(defaults: defaults).enabledContextFiles.count, 1)
     }
 
@@ -1601,6 +1292,205 @@ final class AIFeatureTests: XCTestCase {
         return conversation
     }
 
+    func testAttachmentAsyncParseLogic() throws {
+        // 占位：解析中、无内容字段、note 明说尚未发送
+        let placeholder = AIAttachmentParseLogic.placeholder(
+            name: "报告.pdf", byteCount: 12345)
+        XCTAssertEqual(placeholder.parseState, .parsing)
+        XCTAssertEqual(placeholder.byteCount, 12345)
+        XCTAssertNil(placeholder.textContent)
+        XCTAssertNil(placeholder.base64)
+        XCTAssertTrue(placeholder.note?.contains("解析中") == true)
+        XCTAssertEqual(AIAttachmentParseLogic.pendingIDs(
+            in: [placeholder, AIAttachment(kind: .file, name: "a.txt")]),
+            [placeholder.id])
+        // 模型明示行：解析中只说明未发送
+        let modelNote = AIAttachmentParseLogic.modelNote(for: placeholder)
+        XCTAssertTrue(modelNote?.contains("内容未发送") == true)
+        XCTAssertNil(AIAttachmentParseLogic.modelNote(
+            for: AIAttachment(kind: .file, name: "a.txt")))
+        // 完成写回：保留占位 id、清状态、内容就位
+        var parsed = AIAttachment(kind: .file, name: "报告.pdf",
+                                  textContent: "正文内容")
+        parsed.byteCount = 12345
+        let completed = AIAttachmentParseLogic.completed(
+            parsed, placeholderID: placeholder.id,
+            otherVisualBase64Chars: 0)
+        XCTAssertEqual(completed.id, placeholder.id)
+        XCTAssertNil(completed.parseState)
+        XCTAssertEqual(completed.textContent, "正文内容")
+        // 视觉总量超限：去图并明说，文本照常
+        var visual = AIAttachment(kind: .file, name: "图.pdf",
+                                  textContent: "文本")
+        visual.base64 = String(repeating: "A", count: 100)
+        let capped = AIAttachmentParseLogic.completed(
+            visual, placeholderID: placeholder.id,
+            otherVisualBase64Chars:
+                AIAttachmentLimits.maxVisualBase64Chars)
+        XCTAssertNil(capped.base64)
+        XCTAssertEqual(capped.textContent, "文本")
+        XCTAssertTrue(capped.note?.contains("图片未发送") == true)
+        // 失败写回：保留身份、清内容、明说原因与未发送
+        let failed = AIAttachmentParseLogic.failed(
+            placeholder: placeholder, reason: "文件损坏")
+        XCTAssertEqual(failed.id, placeholder.id)
+        XCTAssertEqual(failed.parseState, .failed)
+        XCTAssertNil(failed.textContent)
+        XCTAssertTrue(failed.note?.contains("文件损坏") == true)
+        XCTAssertTrue(failed.note?.contains("内容未发送") == true)
+        // 落盘读回仍解析中 = 被 App 退出打断，转失败明说
+        let revived = try JSONDecoder().decode(
+            AIAttachment.self,
+            from: JSONEncoder().encode(placeholder))
+        XCTAssertEqual(revived.parseState, .failed)
+        XCTAssertTrue(revived.note?.contains("解析中断") == true)
+        XCTAssertNil(revived.textContent)
+        // 旧 JSON 无 parseState 字段：解码为 nil（已完成口径）
+        let legacy = #"{"kind":"file","name":"旧.txt"}"#
+        let legacyDecoded = try JSONDecoder().decode(
+            AIAttachment.self, from: Data(legacy.utf8))
+        XCTAssertNil(legacyDecoded.parseState)
+    }
+
+    func testProcessGroupLogicWindowSegment() {
+        func msg(_ role: AIMessageRole, _ content: String,
+                 reasoning: String? = nil) -> AIMessage {
+            AIMessage(role: role, content: content, reasoning: reasoning)
+        }
+        let messages = [
+            msg(.user, "第一问"),
+            msg(.assistant, "", reasoning: "想一想"),
+            msg(.tool, "工具输出"),
+            msg(.assistant, "第一答", reasoning: "答前思考"),
+            msg(.user, "第二问"),
+            msg(.assistant, "", reasoning: "再想"),
+            msg(.assistant, "第二答"),
+        ]
+        // 窗口首行在第二段中部：段首回退到第二问之后，
+        // 不回退到全表开头（只扫角色不读正文）
+        XCTAssertEqual(AIProcessGroupLogic.segmentStartIndex(
+            messages: messages, windowStart: 6), 5)
+        XCTAssertEqual(AIProcessGroupLogic.segmentStartIndex(
+            messages: messages, windowStart: 4), 4)
+        XCTAssertEqual(AIProcessGroupLogic.segmentStartIndex(
+            messages: messages, windowStart: 0), 0)
+        XCTAssertEqual(AIProcessGroupLogic.segmentStartIndex(
+            messages: messages, windowStart: 99), 5)
+        // 窗口段分组与全量分组对窗口行一致
+        let windowGroups = AIProcessGroupLogic.groups(
+            messages: messages[5...], isGenerating: false)
+        XCTAssertEqual(windowGroups[messages[5].id]?.key, messages[5].id)
+        XCTAssertEqual(windowGroups[messages[5].id]?.items.count, 1)
+        // 生成中最后一段不分组（过程不收起）
+        XCTAssertTrue(AIProcessGroupLogic.groups(
+            messages: messages[5...], isGenerating: true).isEmpty)
+        // 全量：第一段思考+工具+最终答复思考收成一组
+        let all = AIProcessGroupLogic.groups(
+            messages: messages[...], isGenerating: false)
+        XCTAssertEqual(all[messages[1].id]?.key, messages[1].id)
+        XCTAssertEqual(all[messages[1].id]?.items.count, 3)
+        XCTAssertEqual(all[messages[3].id]?.key, messages[1].id)
+        XCTAssertNil(all[messages[0].id])
+        XCTAssertNil(all[messages[4].id])
+    }
+
+    func testConversationSummaryCapped() {
+        var conversation = AIConversation()
+        conversation.messages = [
+            AIMessage(role: .assistant,
+                      content: String(repeating: "长\n", count: 2000)),
+        ]
+        // 摘要只取开头一段，历史行每帧调用不全文扫描拷贝
+        XCTAssertLessThanOrEqual(conversation.summary.count, 500)
+        XCTAssertFalse(conversation.summary.contains("\n"))
+    }
+
+    @MainActor
+    func testOrdinarySaveIsAsyncAndEventuallyPersists() async {
+        let suite = "async-save-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AIStore(defaults: defaults)
+        var conversation = AIConversation()
+        conversation.messages = [AIMessage(role: .user, content: "点开历史")]
+        store.beginDeferredSave()
+        store.upsertConversation(conversation)
+        store.endDeferredSave()
+        store.flushPendingSave()
+        // 普通路径（markOpen 等）不再主线程同步等全量编码，
+        // 后台写最终落达。markOpen 的快照排在 flush 在途
+        // 写之后，靠写完的 MainActor 回调续写；必须异步
+        // 让出主 actor 等待——同步自旋 RunLoop 占住主
+        // actor，续写回调永不执行、openChatIDs 永不落盘
+        // （CI 实测 5 秒超时，与 coalesced 测试同因）。
+        store.markOpen(conversation.id)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline,
+              AIStore(defaults: defaults).openChatIDs.isEmpty {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(AIStore(defaults: defaults).openChatIDs,
+                       [conversation.id])
+        // 落达后在途标记必须真清，不假阳性残留
+        let clearDeadline = Date().addingTimeInterval(5)
+        while Date() < clearDeadline, store.hasPendingSave {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
+    }
+
+    @MainActor
+    func testRestoreInvalidatesInFlightSaveAndDeferredDirtyWins() async {
+        let suite = "restore-save-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AIStore(defaults: defaults)
+        var old = AIConversation()
+        old.messages = [AIMessage(role: .user, content: "旧值")]
+        store.upsertConversation(old)
+        store.flushPendingSave()
+        // 等在途写真正落完再走恢复流程，避免与恢复写入竞态
+        let flushDeadline = Date().addingTimeInterval(10)
+        while store.hasPendingSave, Date() < flushDeadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
+        XCTAssertTrue(store.hasPendingSave
+                      || !AIStore(defaults: defaults)
+                        .conversations.isEmpty)
+        // 恢复前作废在途旧写并排空，再写恢复数据重读：
+        // 旧快照不覆盖恢复值（互审 P0）
+        store.prepareForRestore()
+        var restored = AIConversation()
+        restored.messages = [AIMessage(role: .user, content: "恢复值")]
+        defaults.set(try! JSONEncoder().encode([restored]),
+                     forKey: "ai.conversations.v1")
+        store.reloadFromDefaults()
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(store.conversations.first?.id, restored.id)
+        XCTAssertEqual(AIStore(defaults: defaults)
+            .conversations.first?.id, restored.id)
+        // pending 快照之后 deferred 变更：flush 写最新
+        // 状态，不写旧快照清脏丢变更（互审 P1）
+        var newer = AIConversation()
+        newer.messages = [AIMessage(role: .user, content: "更新值")]
+        store.beginDeferredSave()
+        store.upsertConversation(newer)
+        store.flushPendingSave()
+        store.endDeferredSave()
+        let deadline2 = Date().addingTimeInterval(5)
+        while Date() < deadline2,
+              !AIStore(defaults: defaults).conversations
+                .contains(where: { $0.id == newer.id }) {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(AIStore(defaults: defaults).conversations
+            .contains(where: { $0.id == newer.id }))
+    }
+
     func testHistoryGroupingByServer() {
         let serverA = UUID()
         let serverB = UUID()
@@ -1660,22 +1550,101 @@ final class AIFeatureTests: XCTestCase {
     }
 
     @MainActor
-    func testConversationPinPersistenceAndStaleCopy() {
+    func testConversationPinPersistenceAndStaleCopy() async {
         let suite = "pin-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = AIStore(defaults: defaults)
+        // 落盘异步化：flush 后轮询 defaults 落达再重读断言，
+        // 异步让出主 actor，不等在途标记（标记清位时序
+        // 与落达不一致时等待会挂到测试超时）
+        // 只解会话键轮询，不每 50ms 全量 init AIStore
+        // （load 全表+技能合并占满主 actor，饿住在途写
+        // 的 MainActor 完成回调，慢模拟器上放大互等）
+        func persistedPinned() -> Bool? {
+            guard let data = defaults.data(forKey: "ai.conversations.v1"),
+                  let list = try? JSONDecoder().decode(
+                    [AIConversation].self, from: data) else { return nil }
+            return list.first?.isPinned
+        }
+        func waitPinned(_ expected: Bool) async {
+            store.flushPendingSave()
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline, persistedPinned() != expected {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTAssertEqual(persistedPinned(), expected)
+            XCTAssertEqual(AIStore(defaults: defaults).conversations.first?.isPinned, expected)
+        }
         var conversation = AIConversation()
         conversation.messages = [AIMessage(role: .user, content: "置顶测试")]
         store.upsertConversation(conversation)
         XCTAssertTrue(store.setConversationPinned(id: conversation.id, pinned: true))
-        XCTAssertEqual(AIStore(defaults: defaults).conversations.first?.isPinned, true)
+        await waitPinned(true)
         // 引擎旧副本未置顶，落盘不覆盖库里的置顶状态
         store.upsertConversation(conversation)
         XCTAssertEqual(store.conversations.first?.isPinned, true)
+        await waitPinned(true)
         XCTAssertTrue(store.setConversationPinned(id: conversation.id, pinned: false))
         XCTAssertNil(store.conversations.first?.pinnedAt)
+        await waitPinned(false)
         XCTAssertFalse(store.setConversationPinned(id: UUID(), pinned: true))
+    }
+    @MainActor
+    func testDeferredSaveWritesSnapshotInBackground() async {
+        let suite = "deferred-save-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AIStore(defaults: defaults)
+        var conversation = AIConversation()
+        conversation.messages = [AIMessage(role: .user, content: "发送即时上屏")]
+        store.beginDeferredSave()
+        store.upsertConversation(conversation)
+        // 内存已更新（首屏渲染不等待落盘）
+        XCTAssertEqual(store.conversations.first?.id, conversation.id)
+        store.endDeferredSave()
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline,
+              AIStore(defaults: defaults).conversations.isEmpty {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(AIStore(defaults: defaults).conversations.first?.id,
+                       conversation.id)
+    }
+
+    @MainActor
+    func testCoalescedSaveKeepsLatestAndFlushWrites() async {
+        let suite = "coalesced-save-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AIStore(defaults: defaults)
+        // 流式高频 upsert：只留最新快照节流合并，不逐份排队
+        for index in 0..<20 {
+            var conversation = AIConversation()
+            conversation.messages = [
+                AIMessage(role: .assistant, content: "第\(index)版")]
+            store.beginDeferredSave()
+            store.upsertConversation(conversation)
+            store.endDeferredSave()
+        }
+        XCTAssertTrue(store.hasPendingSave)
+        // 进后台 flush：立即写最新一份并保活
+        store.flushPendingSave()
+        // flush 立即启动写，在途写完成前 hasPendingSave
+        // 为真不假阴性；等写完才清。必须异步让出主 actor：
+        // 同步自旋 RunLoop 不执行 MainActor 完成回调，
+        // 在途标记永远不清（CI 实测 5 秒超时）。
+        let flushDeadline = Date().addingTimeInterval(5)
+        while Date() < flushDeadline, store.hasPendingSave {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline,
+              AIStore(defaults: defaults).conversations.count < 20 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(AIStore(defaults: defaults).conversations.count, 20)
     }
 
     func testHistoryGroupingSearchMatchesServerName() {
@@ -1774,7 +1743,7 @@ final class AIFeatureTests: XCTestCase {
     // MARK: - 会话自定义标题（重命名，v1.1.3）
 
     @MainActor
-    func testRenameConversationPersistenceAndEmptyRejected() {
+    func testRenameConversationPersistenceAndEmptyRejected() async {
         let suite = "rename-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1785,11 +1754,23 @@ final class AIFeatureTests: XCTestCase {
             AIMessage(role: .assistant, content: "磁盘用了 40%。"),
         ]
         store.upsertConversation(conversation)
+        // 等异步落盘完成再改名重读，不与在途旧快照竞态
+        let saveDeadline = Date().addingTimeInterval(10)
+        while store.hasPendingSave, Date() < saveDeadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
         XCTAssertEqual(store.conversations.first?.title, "帮我巡检荷兰机磁盘")   // 自动标题
         XCTAssertEqual(store.conversations.first?.titleIsCustom, false)
 
         // 重命名：去首尾空白、标记自定义、落盘后重读不丢
         XCTAssertTrue(store.renameConversation(id: conversation.id, title: "  我的巡检  "))
+        // save() 异步落盘：等在途写清零再重读断言
+        let renameDeadline = Date().addingTimeInterval(5)
+        while store.hasPendingSave, Date() < renameDeadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(store.hasPendingSave)
         let reloaded = AIStore(defaults: defaults)
         XCTAssertEqual(reloaded.conversations.first?.title, "我的巡检")
         XCTAssertEqual(reloaded.conversations.first?.titleIsCustom, true)

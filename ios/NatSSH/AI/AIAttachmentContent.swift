@@ -26,8 +26,16 @@ enum AIAttachmentLimits {
     static let maxTextChars = 60_000
     /// 转写文本上限
     static let maxTranscriptChars = 20_000
-    /// zip 条目数上限
-    static let maxZipEntries = 2_000
+    /// zip 条目数上限：大部头 EPUB 小说章节+图片可达数千条，
+    /// 2000 会整本判失败；20000 仍防异常目录撑爆内存
+    /// （每条目仅目录元数据，正文抽取另有上限）。
+    static let maxZipEntries = 20_000
+    /// EPUB 累计扫描解压上限：只扫 spine 章节、逐章释放。
+    /// 正文上限仅 60k 字符，25MB 扫描已足够覆盖大书前部
+    /// 章节；稀疏大书逐章解压+正则总输入被此上限钳住，
+    /// 不数十秒阻塞发送。触发只跳过超限单章、继续后续
+    /// 小章，已抽部分发送并在 note 明说。
+    static let maxEPUBScannedBytes = 25_000_000
     /// zip/Office 累计解压抽取上限
     static let maxExtractedBytes = 5_000_000
 
@@ -42,10 +50,78 @@ enum AIAttachmentLimits {
     }
 }
 
+/// 附件异步解析状态纯逻辑（可单测）：选文件先占位上屏，
+/// 解析在后台进行，发送不被解析阻塞；发送请求组装前
+/// 必须等解析完成并把结果写回同一附件（id 不变），
+/// 解析失败明说原因，绝不把未解析占位当已发送内容。
+enum AIAttachmentParseLogic {
+    static let parsingNote =
+        "附件解析中：内容尚未发送，解析完成后随本条消息发送。"
+    static let interruptedNote =
+        "附件解析中断（App 退出或被终止）：内容未发送给 AI；请重新添加附件发送。"
+
+    /// 选文件即生成的占位附件：只有文件名/大小与解析中
+    /// 说明，无任何内容字段，卡片 note 显示解析中。
+    static func placeholder(name: String,
+                            byteCount: Int?) -> AIAttachment {
+        AIAttachment(kind: .file, name: name, note: parsingNote,
+                     byteCount: byteCount, parseState: .parsing)
+    }
+
+    /// 解析完成写回：保留占位 id（消息/待发区原地更新），
+    /// 清解析状态。视觉图总量超上限时去掉图片并在 note
+    /// 明说图片未发送，文本/转写/说明照常发送——占位时
+    /// 视觉量未知，追加检查拦不住，完成时必须兜底。
+    static func completed(_ parsed: AIAttachment,
+                          placeholderID: UUID,
+                          otherVisualBase64Chars: Int)
+        -> AIAttachment {
+        var result = parsed
+        result.id = placeholderID
+        result.parseState = nil
+        if otherVisualBase64Chars + result.visualBase64Chars
+            > AIAttachmentLimits.maxVisualBase64Chars {
+            result.base64 = nil
+            result.frameBase64s = []
+            let limitNote = "图片总量超过上限，图片未发送给 AI（文本与说明照常发送）。"
+            result.note = result.note.map { $0 + limitNote }
+                ?? limitNote
+        }
+        return result
+    }
+
+    /// 解析失败写回：保留占位身份与大小，清全部内容字段，
+    /// note 明说失败原因与内容未发送，不假装已识别。
+    static func failed(placeholder: AIAttachment,
+                       reason: String) -> AIAttachment {
+        AIAttachment(
+            id: placeholder.id, kind: placeholder.kind,
+            name: placeholder.name,
+            mimeType: placeholder.mimeType,
+            note: "附件解析失败：\(reason)。内容未发送给 AI；可换个文件或转成 PDF、文本、图片后重发。",
+            byteCount: placeholder.byteCount,
+            parseState: .failed)
+    }
+
+    /// 请求组装时解析中附件的明示行：正常流程请求会等
+    /// 解析完成走不到这里；历史/中断残留解析中附件组装
+    /// 时只发这一行明说未发送，不发占位 note 冒充内容。
+    static func modelNote(for attachment: AIAttachment) -> String? {
+        guard attachment.parseState == .parsing else { return nil }
+        return "[附件 \(attachment.name)：解析未完成，内容未发送]"
+    }
+
+    /// 一组附件里仍在解析的 id（发送时收集对应解析任务）。
+    static func pendingIDs(in attachments: [AIAttachment]) -> [UUID] {
+        attachments.filter { $0.parseState == .parsing }.map(\.id)
+    }
+}
+
 enum AIAttachmentContentError: LocalizedError {
     case videoFramesFailed(String)
     case fileUnreadable(String)
     case fileTooLarge(String, Int, Int)
+    case parseTimedOut(Int)
 
     var errorDescription: String? {
         switch self {
@@ -56,6 +132,8 @@ enum AIAttachmentContentError: LocalizedError {
         case .fileTooLarge(let name, let size, let limit):
             return L10n.cf("chat.attach.tooLarge", name,
                            size / 1_000_000, limit / 1_000_000)
+        case .parseTimedOut(let seconds):
+            return "附件解析超时（超过 \(seconds) 秒）：内容未发送给 AI；请重新添加附件发送。"
         }
     }
 }
@@ -275,6 +353,16 @@ extension AIAttachmentLoader {
             throw AIAttachmentContentError.fileTooLarge(name, size, limit)
         }
 
+        // 敏感文件名先于视频/音频处理拦截：不抽帧、不转写、
+        // 不生成视觉内容（此前只拦 parseFileAttachment，
+        // 敏感视频/音频仍抽帧转写并直显发送）。
+        if isSensitiveAttachmentName(name) {
+            let stored = await storeOriginalCopy(url: url, name: name)
+            return sensitiveAttachment(
+                name: name,
+                byteCount: stored?.byteCount ?? fileSize(at: url) ?? 0,
+                storedRelativePath: stored?.relativePath)
+        }
         if ["mp4", "mov", "m4v"].contains(ext) {
             let stored = await storeOriginalCopy(url: url, name: name)
             do {
@@ -341,6 +429,13 @@ extension AIAttachmentLoader {
         }
         let stored = AIAttachmentFileStore.storeCopy(from: url,
                                                      originalName: name)
+        // 敏感文件名（backup/secret/token/key/password/credential
+        // 等）整份拦截：不解析正文、不显示、不发送。
+        if isSensitiveAttachmentName(name) {
+            return sensitiveAttachment(
+                name: name, byteCount: data.count,
+                storedRelativePath: stored?.relativePath)
+        }
 
         let imageExts = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tiff"]
         if imageExts.contains(ext), let image = UIImage(data: data),
@@ -354,11 +449,17 @@ extension AIAttachmentLoader {
                                  storedRelativePath: stored?.relativePath)
         }
         if ["docx", "xlsx", "pptx"].contains(ext) {
-            if let text = extractOfficeText(data: data, ext: ext), !text.isEmpty {
+            if let office = extractOffice(data: data, ext: ext),
+               !office.text.isEmpty {
+                var note = "已解析 \(ext.uppercased()) 文档并抽取文本随消息发送。"
+                if office.skippedEncrypted > 0 {
+                    note += "其中 \(office.skippedEncrypted) 个加密条目已跳过未抽。"
+                }
                 return AIAttachment(
                     kind: .file, name: name, mimeType: mimeType(for: ext),
-                    textContent: cappedText(text, byteCount: data.count),
-                    note: "已解析 \(ext.uppercased()) 文档并抽取文本随消息发送。",
+                    textContent: cappedText(office.text,
+                                            byteCount: data.count),
+                    note: note,
                     storedRelativePath: stored?.relativePath,
                     byteCount: data.count)
             }
@@ -378,6 +479,11 @@ extension AIAttachmentLoader {
         if looksLikeText(data), let text = decodeText(data),
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // UTF-16 文本含 NUL 字节，解码后文本本身不含 \0 才算文本
+            if hasSensitiveContentMarker(text) {
+                return sensitiveAttachment(
+                    name: name, byteCount: data.count,
+                    storedRelativePath: stored?.relativePath)
+            }
             if !text.contains("\0") {
                 return AIAttachment(
                     kind: .file, name: name, mimeType: "text/plain",
@@ -523,7 +629,9 @@ extension AIAttachmentLoader {
             storedRelativePath: storedRelativePath)
     }
 
-    // MARK: PDF 版面重排
+}
+
+// MARK: PDF 版面重排
 
 /// PDF 文本按版面重排：page.string 常把逐字定位的标签拆成竖排单字，
 /// 改用字符 bounds 按行聚类、行内按 x 排序；bounds 不可用时回退整理 page.string。
@@ -542,6 +650,11 @@ enum PDFTextLayout {
     static let maxLayoutCharactersPerPage = 30_000
 
     static func pageText(_ page: PDFPage) -> String {
+        // 旋转页字符 bounds 坐标系与阅读方向不一致，
+        // 版面重排会错序，回退 page.string 整理版。
+        guard page.rotation == 0 else {
+            return tidy(page.string ?? "")
+        }
         let count = page.numberOfCharacters
         if count > 0, count <= maxLayoutCharactersPerPage,
            let raw = page.string, raw.count == count {
@@ -561,19 +674,19 @@ enum PDFTextLayout {
                                      width: Double(bounds.width),
                                      height: Double(bounds.height)))
             }
-            if usable, boxes.contains(where: { $0.height > 0 }) {
-                return layoutText(boxes: boxes)
+            if usable, boxes.contains(where: { $0.height > 0 }),
+               let laidOut = layoutTextIfSingleColumn(boxes: boxes) {
+                return laidOut
             }
+            // 双栏版面逐行重排会左右交错，落到下方回退
+            // page.string 整理版（其顺序通常按栏）。
         }
         return tidy(page.string ?? "")
     }
 
-    /// 纯函数：字符盒按行聚类（y 容差为行高比例）、行内 x 排序、
-    /// 字间距大插空格、列间大间距用双空格分隔。
-    static func layoutText(boxes: [CharBox]) -> String {
+    /// 字符盒按行聚类：自上而下（y 大在前），y 容差行高比例。
+    static func clusterLines(boxes: [CharBox]) -> [[CharBox]] {
         let glyphs = boxes.filter { !$0.character.isWhitespace }
-        guard !glyphs.isEmpty else { return "" }
-        // 自上而下（y 大在前），同行左到右
         let sorted = glyphs.sorted {
             if abs($0.midY - $1.midY) > 0.01 { return $0.midY > $1.midY }
             return $0.x < $1.x
@@ -590,6 +703,59 @@ enum PDFTextLayout {
             }
             lines.append([box])
         }
+        return lines
+    }
+
+    /// 双栏检测：多行同时有左右两段长文本（各 ≥8 字）且
+    /// 段间大间距、分隔位置大致一致，逐行重排会左右栏
+    /// 交错。表格短单元格（段长不足）不算双栏，行序正确。
+    static func isTwoColumn(boxes: [CharBox]) -> Bool {
+        let lines = clusterLines(boxes: boxes)
+        guard lines.count >= 4 else { return false }
+        var twoSegmentRows = 0
+        var gutterCenters: [Double] = []
+        for line in lines {
+            let row = line.sorted { $0.x < $1.x }
+            // 找行内最大间距作为候选栏间隔
+            var bestGap = 0.0
+            var bestIndex: Int?
+            for index in 1..<row.count {
+                let gap = row[index].x - row[index - 1].maxX
+                if gap > bestGap { bestGap = gap; bestIndex = index }
+            }
+            guard let split = bestIndex else { continue }
+            let unit = max(row.map(\.height).max() ?? 1, 1)
+            let leftCount = split
+            let rightCount = row.count - split
+            if bestGap > 2.2 * unit, leftCount >= 8, rightCount >= 8 {
+                twoSegmentRows += 1
+                gutterCenters.append(
+                    (row[split - 1].maxX + row[split].x) / 2)
+            }
+        }
+        guard twoSegmentRows >= 3,
+              Double(twoSegmentRows) >= Double(lines.count) * 0.4
+        else { return false }
+        // 栏间隔位置大致一致（散布不超过行宽两成）才算双栏，
+        // 避免参差表格误判。
+        guard let minCenter = gutterCenters.min(),
+              let maxCenter = gutterCenters.max() else { return false }
+        let span = (boxes.map(\.maxX).max() ?? 0)
+            - (boxes.map(\.x).min() ?? 0)
+        return span > 0 && maxCenter - minCenter <= span * 0.2
+    }
+
+    /// 单栏才版面重排；双栏返回 nil 由调用方回退整理版。
+    static func layoutTextIfSingleColumn(boxes: [CharBox]) -> String? {
+        guard !isTwoColumn(boxes: boxes) else { return nil }
+        return layoutText(boxes: boxes)
+    }
+
+    /// 纯函数：字符盒按行聚类（y 容差为行高比例）、行内 x 排序、
+    /// 字间距大插空格、列间大间距用双空格分隔。
+    static func layoutText(boxes: [CharBox]) -> String {
+        let lines = clusterLines(boxes: boxes)
+        guard !lines.isEmpty else { return "" }
         var output: [String] = []
         for line in lines {
             let row = line.sorted { $0.x < $1.x }
@@ -648,9 +814,18 @@ enum PDFTextLayout {
     }
 }
 
-// MARK: Office（docx/xlsx/pptx = zip + XML）
+extension AIAttachmentLoader {
+
+    // MARK: Office（docx/xlsx/pptx = zip + XML）
 
     static func extractOfficeText(data: Data, ext: String) -> String? {
+        extractOffice(data: data, ext: ext)?.text
+    }
+
+    /// Office 抽取：加密条目逐个跳过计数，不整本拒；
+    /// 全部目标条目加密/抽不到才返回 nil。
+    static func extractOffice(data: Data, ext: String)
+        -> (text: String, skippedEncrypted: Int)? {
         guard let entries = AIZipReader.entries(in: data) else { return nil }
         var wanted: [String]
         switch ext {
@@ -669,10 +844,16 @@ enum PDFTextLayout {
         }
         var joined = ""
         var extractedBytes = 0
+        var skippedEncrypted = 0
         for entryName in wanted {
             if joined.count >= AIAttachmentLimits.maxTextChars { break }
-            guard let entry = entries.first(where: { $0.name == entryName }),
-                  extractedBytes + entry.uncompressedSize
+            guard let entry = entries.first(where: { $0.name == entryName })
+            else { continue }
+            if entry.isEncrypted {
+                skippedEncrypted += 1
+                continue
+            }
+            guard extractedBytes + entry.uncompressedSize
                     <= AIAttachmentLimits.maxExtractedBytes,
                   let xmlData = AIZipReader.extract(entry, from: data),
                   let xml = String(data: xmlData, encoding: .utf8) else { continue }
@@ -687,7 +868,8 @@ enum PDFTextLayout {
             }
         }
         let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return trimmed.isEmpty
+            ? nil : (trimmed, skippedEncrypted)
     }
 
     private static func slideNumber(_ name: String) -> Int {
@@ -754,61 +936,166 @@ enum PDFTextLayout {
 
     static func epubAttachment(data: Data, name: String,
                                storedRelativePath: String? = nil) -> AIAttachment {
-        guard AIZipReader.entries(in: data) != nil else {
+        if case .failure(let failure) = AIZipReader.entriesResult(in: data) {
             return unrecognizedAttachment(
                 name: name, ext: "epub", byteCount: data.count,
-                reason: "EPUB 目录解析失败（可能损坏、加密或条目过多）",
+                reason: "EPUB 目录解析失败（\(failure.reasonText)）",
                 storedRelativePath: storedRelativePath)
         }
-        guard let text = extractEPUBText(data: data), !text.isEmpty else {
+        guard let extraction = extractEPUB(data: data),
+              !extraction.text.isEmpty else {
             return unrecognizedAttachment(
                 name: name, ext: "epub", byteCount: data.count,
                 reason: "EPUB 未抽到正文（可能加密 DRM 或损坏）",
                 storedRelativePath: storedRelativePath)
         }
+        let text = extraction.text
         let truncated = text.count > AIAttachmentLimits.maxTextChars
+        // 名实一致：部分抽取明说抽了几章、跳过几章及原因，
+        // 不静默缺章还称按章节顺序抽取正文。
+        var note = "已解析 EPUB，按章节顺序抽取正文 "
+            + "\(extraction.extractedChapters)/\(extraction.totalChapters) 章"
+            + "随消息发送\(truncated ? "（超长已截断）" : "")。"
+        if extraction.skippedChapters > 0 {
+            note += "跳过 \(extraction.skippedChapters) 章（"
+                + extraction.skipSummary + "）。"
+        }
         return AIAttachment(
             kind: .file, name: name, mimeType: mimeType(for: "epub"),
             textContent: cappedText(text, byteCount: data.count),
-            note: "已解析 EPUB 并按章节顺序抽取正文随消息发送\(truncated ? "（超长已截断）" : "")。",
+            note: note,
             storedRelativePath: storedRelativePath,
             byteCount: data.count)
     }
 
+    /// EPUB 抽取结果：正文 + 章节计数，跳过原因分类计数，
+    /// note 据此明说部分抽取，不静默缺章。
+    struct EPUBExtraction {
+        var text: String
+        var extractedChapters: Int
+        var totalChapters: Int
+        var skippedMissing = 0        // spine 指向条目不存在
+        var skippedSensitive = 0      // 敏感文件名只列名不抽
+        var skippedOverLimit = 0      // 累计抽取上限
+        var skippedEncrypted = 0      // 条目加密（DRM 只加密部分条目）
+        var skippedUnreadable = 0     // 解压失败
+        var skippedEmpty = 0          // 空章
+        var skippedTruncated = 0      // 文本上限已满未抽
+        var skippedChapters: Int {
+            skippedMissing + skippedSensitive + skippedOverLimit
+                + skippedEncrypted + skippedUnreadable
+                + skippedEmpty + skippedTruncated
+        }
+        var skipSummary: String {
+            var parts: [String] = []
+            if skippedMissing > 0 { parts.append("缺失 \(skippedMissing)") }
+            if skippedSensitive > 0 {
+                parts.append("敏感文件未抽 \(skippedSensitive)")
+            }
+            if skippedOverLimit > 0 {
+                parts.append("超抽取上限 \(skippedOverLimit)")
+            }
+            if skippedEncrypted > 0 {
+                parts.append("加密未抽 \(skippedEncrypted)")
+            }
+            if skippedUnreadable > 0 {
+                parts.append("无法解压 \(skippedUnreadable)")
+            }
+            if skippedEmpty > 0 { parts.append("空章 \(skippedEmpty)") }
+            if skippedTruncated > 0 {
+                parts.append("超文本上限未抽 \(skippedTruncated)")
+            }
+            return parts.joined(separator: "、")
+        }
+    }
+
+    /// 章节路径去重保序：spine 重复 itemref 不重复抽正文。
+    static func dedupedChapterPaths(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        return paths.filter { seen.insert($0).inserted }
+    }
+
     /// 按 OPF spine 顺序抽章节 XHTML 文本；抽不到 spine 时
-    /// 按文件名序抽 xhtml/html。累计抽取与文本上限沿用既有口径。
-    static func extractEPUBText(data: Data) -> String? {
+    /// 按文件名序抽 xhtml/html。累计抽取与文本上限沿用既有
+    /// 口径，跳过逐章计数。
+    static func extractEPUB(data: Data) -> EPUBExtraction? {
         guard let entries = AIZipReader.entries(in: data) else { return nil }
         let byName = Dictionary(entries.map { ($0.name, $0) },
                                 uniquingKeysWith: { first, _ in first })
-        var chapterPaths = epubSpinePaths(data: data, byName: byName)
+        let spine = epubSpinePaths(data: data, byName: byName)
+        var chapterPaths = spine.paths
+        var totalChapters = spine.total
+        var skippedMissing = spine.missing
         if chapterPaths.isEmpty {
             chapterPaths = entries.map(\.name)
                 .filter { isEPUBContentPath($0) }
                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            totalChapters = chapterPaths.count
+            skippedMissing = 0
         }
+        chapterPaths = dedupedChapterPaths(chapterPaths)
+        // 去重后总数按实际唯一章节计，缺失章另计入总数
+        totalChapters = chapterPaths.count + skippedMissing
+        var result = EPUBExtraction(
+            text: "", extractedChapters: 0,
+            totalChapters: totalChapters,
+            skippedMissing: skippedMissing)
         var joined = ""
         var extractedBytes = 0
-        for path in chapterPaths {
-            if joined.count >= AIAttachmentLimits.maxTextChars { break }
-            guard !isSensitiveZipEntry(path),
-                  let entry = byName[path],
-                  extractedBytes + entry.uncompressedSize
-                    <= AIAttachmentLimits.maxExtractedBytes,
-                  let chapterData = AIZipReader.extract(entry, from: data)
-            else { continue }
-            extractedBytes += entry.uncompressedSize
+        for (index, path) in chapterPaths.enumerated() {
+            if joined.count >= AIAttachmentLimits.maxTextChars {
+                result.skippedTruncated += chapterPaths.count - index
+                break
+            }
+            if isSensitiveZipEntry(path) {
+                result.skippedSensitive += 1
+                continue
+            }
+            guard let entry = byName[path] else {
+                result.skippedMissing += 1
+                continue
+            }
+            // 条目级加密只跳过该章：DRM 常只加密字体/图片，
+            // 正文明文照抽；spine 全加密才整本无正文失败。
+            if entry.isEncrypted {
+                result.skippedEncrypted += 1
+                continue
+            }
+            // 超限只跳单章继续后续小章：首章超限/目录
+            // uncompressedSize 虚报不一票否决整本，已抽
+            // 部分保留发送并在 note 明说 N/M 章。
+            guard extractedBytes + entry.uncompressedSize
+                    <= AIAttachmentLimits.maxEPUBScannedBytes else {
+                result.skippedOverLimit += 1
+                continue
+            }
+            guard let chapterData = AIZipReader.extract(entry, from: data)
+            else {
+                result.skippedUnreadable += 1
+                continue
+            }
+            // 按实际解压字节计扫描量，不信目录虚报值
+            extractedBytes += chapterData.count
             let html = String(data: chapterData, encoding: .utf8)
                 ?? decodeText(chapterData) ?? ""
             let text = htmlToText(
                 html, limit: AIAttachmentLimits.maxTextChars - joined.count)
-            if !text.isEmpty {
-                if !joined.isEmpty { joined += "\n\n" }
-                joined += text
+            if text.isEmpty {
+                result.skippedEmpty += 1
+                continue
             }
+            if !joined.isEmpty { joined += "\n\n" }
+            joined += text
+            result.extractedChapters += 1
         }
         let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        guard !trimmed.isEmpty else { return nil }
+        result.text = trimmed
+        return result
+    }
+
+    static func extractEPUBText(data: Data) -> String? {
+        extractEPUB(data: data)?.text
     }
 
     private static func isEPUBContentPath(_ path: String) -> Bool {
@@ -817,11 +1104,14 @@ enum PDFTextLayout {
     }
 
     /// container.xml 找 OPF，OPF manifest 建 id→href，spine 定顺序。
+    /// total 为 spine 内容章总数，missing 为指向条目不存在数，
+    /// 供 note 明说部分抽取。
     private static func epubSpinePaths(
-        data: Data, byName: [String: AIZipEntry]) -> [String] {
+        data: Data, byName: [String: AIZipEntry])
+        -> (paths: [String], total: Int, missing: Int) {
         func xmlText(_ path: String) -> String? {
             guard let entry = byName[path],
-                  entry.uncompressedSize <= AIAttachmentLimits.maxExtractedBytes,
+                  entry.uncompressedSize <= 20_000_000,
                   let entryData = AIZipReader.extract(entry, from: data)
             else { return nil }
             return String(data: entryData, encoding: .utf8)
@@ -836,7 +1126,9 @@ enum PDFTextLayout {
                 ($0 as NSString).pathExtension.lowercased() == "opf"
             }
         }
-        guard let opfPath, let opf = xmlText(opfPath) else { return [] }
+        guard let opfPath, let opf = xmlText(opfPath) else {
+            return ([], 0, 0)
+        }
         // manifest: <item id=".." href=".." media-type=".."/>
         var manifest: [String: String] = [:]
         for tag in xmlTags(named: "item", in: opf) {
@@ -847,15 +1139,21 @@ enum PDFTextLayout {
         }
         // spine: <itemref idref=".."/> 顺序即阅读顺序
         var paths: [String] = []
+        var total = 0
+        var missing = 0
         for tag in xmlTags(named: "itemref", in: opf) {
             guard let idref = xmlAttribute("idref", in: tag),
                   let href = manifest[idref] else { continue }
             let resolved = epubResolvedPath(opfPath: opfPath, href: href)
-            if isEPUBContentPath(resolved), byName[resolved] != nil {
+            guard isEPUBContentPath(resolved) else { continue }
+            total += 1
+            if byName[resolved] != nil {
                 paths.append(resolved)
+            } else {
+                missing += 1
             }
         }
-        return paths
+        return (paths, total, missing)
     }
 
     /// href 相对 OPF 目录解析：去锚点、百分号解码、消 . 与 .. 段。
@@ -903,10 +1201,21 @@ enum PDFTextLayout {
     /// 其余标签剥除，实体解码，连续空行收敛。边转边截断到 limit。
     static func htmlToText(_ html: String,
                            limit: Int = AIAttachmentLimits.maxTextChars) -> String {
-        var text = html
+        // 转换前截断输入：大章全量正则内存耗时不受 limit
+        // 约束。输入上限与输出 limit 成比例（标签开销预留），
+        // 超出部分正文反正会被 limit 截断。
+        let inputCap = max(limit, 0) * 6 + 10_000
+        var text = html.count > inputCap
+            ? String(html.prefix(inputCap)) : html
         for block in ["script", "style", "head"] {
+            // (?s) 跨行匹配：多行 head/script/style 整块去除，
+            // 不漏入正文污染并耗抽取上限。
             text = text.replacingOccurrences(
                 of: "(?s)<\(block)\\b[^>]*>.*?</\(block)>",
+                with: " ", options: [.regularExpression, .caseInsensitive])
+            // 输入截断可能切掉闭合标签，未闭合块尾部整段去除
+            text = text.replacingOccurrences(
+                of: "(?s)<\(block)\\b[^>]*>.*$",
                 with: " ", options: [.regularExpression, .caseInsensitive])
         }
         text = text.replacingOccurrences(
@@ -940,18 +1249,137 @@ enum PDFTextLayout {
 
     // MARK: zip
 
+    /// 附件统一敏感判定：显示分类、视觉组装、文本注入共用
+    /// 同一口径。敏感附件一律不直显（图片/视频/PDF/音频
+    /// 都不例外）、不发送视觉帧图/正文/转写。
+    /// 口径限定：只识别已知敏感文件名与已知备份标记，
+    /// 不保证识别所有敏感内容（改名/无标记可绕过）。
+    static func isSensitiveAttachment(_ attachment: AIAttachment) -> Bool {
+        if isSensitiveAttachmentName(attachment.name) { return true }
+        if let text = attachment.textContent,
+           hasSensitiveContentMarker(text) { return true }
+        if let transcript = attachment.transcript,
+           hasSensitiveContentMarker(transcript) { return true }
+        return false
+    }
+
+    /// 敏感文件名词界匹配：按分隔符与驼峰拆词，敏感词须
+    /// 位于词尾（或其后仅日期/数字），backup-report、
+    /// token-usage、secretary、tokenizer 等正常文件不误拦；
+    /// natssh-backup、backup-2026、my-secret、api-token
+    /// 等真备份/凭据仍拦。此前任意子串整份拦误伤无出口。
+    static func isSensitiveAttachmentName(_ name: String) -> Bool {
+        isSensitiveZipEntry(name)
+    }
+
+    /// 正文含已知加密备份标记（JSON 字段级）：只扫开头一段，
+    /// 普通文章提及 encryption 一词不误拦。标记可绕过，
+    /// 文案只称按已知标记拦截，不称完整阻断。
+    static func hasSensitiveContentMarker(_ text: String) -> Bool {
+        let head = text.prefix(8_192).lowercased()
+        let markers = ["\"encrypted\"", "\"ciphertext\"", "\"salt\"",
+                       "-----begin", "natssh-backup", "argossh-backup"]
+        return markers.contains { head.contains($0) }
+    }
+
+    static func sensitiveAttachment(name: String, byteCount: Int,
+                                    storedRelativePath: String?) -> AIAttachment {
+        AIAttachment(
+            kind: .file, name: name,
+            note: "已按已知敏感标记拦截（\(byteCount) 字节）：正文不显示、不发送给 AI。此拦截只识别已知备份/凭据标记，不保证识别所有敏感内容。原文件已保存供本地查看；如需分析，请去除凭据/加密内容后以普通文本重发。",
+            storedRelativePath: storedRelativePath,
+            byteCount: byteCount)
+    }
+
+    /// 文件名拆词：分隔符（- _ . 空格等）与驼峰边界切分，
+    /// 全小写。扩展名单独剔除，stem 参与匹配。
+    static func sensitiveNameTokens(_ name: String) -> [String] {
+        let base = (name as NSString).lastPathComponent
+        let stem = (base as NSString).deletingPathExtension
+        var tokens: [String] = []
+        var current = ""
+        var previousWasLowerOrDigit = false
+        for character in stem {
+            if character.isLetter || character.isNumber {
+                if character.isUppercase, previousWasLowerOrDigit,
+                   !current.isEmpty {
+                    tokens.append(current.lowercased())
+                    current = ""
+                }
+                current.append(character)
+                previousWasLowerOrDigit = character.isLowercase
+                    || character.isNumber
+            } else {
+                if !current.isEmpty {
+                    tokens.append(current.lowercased())
+                    current = ""
+                }
+                previousWasLowerOrDigit = false
+            }
+        }
+        if !current.isEmpty { tokens.append(current.lowercased()) }
+        return tokens
+    }
+
     /// zip 内敏感文件名：只列名不抽内容，防凭据被主动抽进模型上下文。
+    /// 与顶层附件同一词界口径（isSensitiveAttachmentName 转调本函数）。
     static func isSensitiveZipEntry(_ name: String) -> Bool {
         let lower = name.lowercased()
         let base = (lower as NSString).lastPathComponent
         if base == ".env" || base.hasPrefix(".env.") { return true }
         let sensitiveExts = ["pem", "key", "p12", "pfx", "keystore", "jks"]
         if sensitiveExts.contains((base as NSString).pathExtension) { return true }
-        let markers = ["id_rsa", "id_ed25519", "id_ecdsa", "credentials",
-                       "secret", "password", "passwd", "token", "private_key",
-                       "privatekey", "api_key", "apikey", "access_key", ".aws/",
-                       ".ssh/", "auth.json", "service-account"]
-        return markers.contains { lower.contains($0) }
+        if base == "auth.json" { return true }
+        let segments = lower.split(separator: "/").map(String.init)
+        if segments.contains(".aws") || segments.contains(".ssh") {
+            return true
+        }
+        let tokens = sensitiveNameTokens(name)
+        guard !tokens.isEmpty else { return false }
+        // 无分隔符粘连数字：backup2026 / token123 仍拦，
+        // secretary / tokenizer 等整词不拦。
+        if tokens.count == 1 {
+            let token = tokens[0]
+            for word in ["backup", "secret", "secrets", "token", "tokens",
+                         "password", "passwords", "credential",
+                         "credentials", "keyfile"] where token.hasPrefix(word) {
+                let rest = token.dropFirst(word.count)
+                if !rest.isEmpty, rest.allSatisfy(\.isNumber) { return true }
+            }
+        }
+        // 敏感词位于词尾，或其后仅日期/数字段：真备份/凭据；
+        // 其后跟 report/usage/policy 等描述词：正常文档不误拦。
+        let sensitiveWords: Set<String> = [
+            "backup", "secret", "secrets", "token", "tokens",
+            "password", "passwords", "passwd", "credential",
+            "credentials", "key", "keyfile", "privatekey", "apikey",
+        ]
+        for (index, token) in tokens.enumerated()
+        where sensitiveWords.contains(token) {
+            let rest = tokens[(index + 1)...]
+            if rest.allSatisfy({ $0.allSatisfy(\.isNumber)
+                || ["tar", "gz", "bz2", "xz", "bak", "old", "copy",
+                    "data", "file", "archive"].contains($0) }) {
+                return true
+            }
+        }
+        // 固定词组位于词尾（或其后仅数字）：id_rsa / private_key /
+        // api_key / access_key / service-account。
+        let phrases: [[String]] = [
+            ["id", "rsa"], ["id", "ed25519"], ["id", "ecdsa"],
+            ["private", "key"], ["api", "key"], ["access", "key"],
+            ["service", "account"],
+        ]
+        for phrase in phrases where tokens.count >= phrase.count {
+            for start in 0...(tokens.count - phrase.count)
+            where Array(tokens[start..<(start + phrase.count)]) == phrase {
+                let rest = tokens[(start + phrase.count)...]
+                if rest.allSatisfy({ $0.allSatisfy(\.isNumber) }) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     static func zipAttachment(data: Data, name: String,
@@ -959,7 +1387,7 @@ enum PDFTextLayout {
         guard let entries = AIZipReader.entries(in: data) else {
             return unrecognizedAttachment(
                 name: name, ext: "zip", byteCount: data.count,
-                reason: "zip 目录解析失败（可能损坏、加密或条目过多）",
+                reason: "zip 目录解析失败（可能损坏或条目过多）",
                 storedRelativePath: storedRelativePath)
         }
         let files = entries.filter { !$0.name.hasSuffix("/") }
@@ -975,8 +1403,13 @@ enum PDFTextLayout {
                                      "cpp", "css", "sql", "toml"]
         var extracted = 0
         var skippedSensitive = 0
+        var skippedEncrypted = 0
         var extractedBytes = 0
         for entry in files {
+            if entry.isEncrypted {
+                skippedEncrypted += 1
+                continue
+            }
             if isSensitiveZipEntry(entry.name) {
                 skippedSensitive += 1
                 continue
@@ -998,6 +1431,9 @@ enum PDFTextLayout {
         var note = "zip 已列目录并抽取其中 \(extracted) 个文本文件内容随消息发送；包内二进制文件未发送。"
         if skippedSensitive > 0 {
             note += "其中 \(skippedSensitive) 个疑似敏感文件（如密钥/凭据）已跳过，只列文件名未抽内容。"
+        }
+        if skippedEncrypted > 0 {
+            note += "其中 \(skippedEncrypted) 个加密文件已跳过，只列文件名未抽内容。"
         }
         return AIAttachment(
             kind: .file, name: name, mimeType: "application/zip",
@@ -1034,14 +1470,45 @@ struct AIZipEntry: Equatable {
     var compressedSize: Int
     var uncompressedSize: Int
     var localHeaderOffset: Int
+    /// 条目级加密标志：只跳过该条目，不整包失败
+    /// （DRM EPUB 常只加密字体/图片，正文明文）。
+    var isEncrypted = false
 }
 
 enum AIZipReader {
     private static let maxEntryBytes = 20_000_000
 
+    /// 目录解析失败原因细分，note 明说不笼统。
+    enum EntriesFailure {
+        case notZip          // 无中央目录签名：损坏或不是 zip
+        case tooManyEntries  // 条目数超上限
+        case corrupt         // 目录结构损坏/截断
+        // 条目加密不整包失败：逐条目标记 isEncrypted 跳过
+        var reasonText: String {
+            switch self {
+            case .notZip: return "文件损坏或不是有效的 EPUB 包"
+            case .tooManyEntries:
+                return "条目过多，超过 \(AIAttachmentLimits.maxZipEntries) 条上限"
+            case .corrupt: return "目录结构损坏"
+            }
+        }
+    }
+
+    enum EntriesResult {
+        case success([AIZipEntry])
+        case failure(EntriesFailure)
+    }
+
     static func entries(in data: Data) -> [AIZipEntry]? {
+        if case .success(let entries) = entriesResult(in: data) {
+            return entries
+        }
+        return nil
+    }
+
+    static func entriesResult(in data: Data) -> EntriesResult {
         // 找 End Of Central Directory（签名 0x06054b50），从尾部向前扫
-        guard data.count >= 22 else { return nil }
+        guard data.count >= 22 else { return .failure(.notZip) }
         let scanStart = max(0, data.count - 65_557)
         var eocdOffset: Int?
         var index = data.count - 22
@@ -1052,16 +1519,23 @@ enum AIZipReader {
             }
             index -= 1
         }
-        guard let eocd = eocdOffset else { return nil }
+        guard let eocd = eocdOffset else { return .failure(.notZip) }
         let total = Int(readUInt16(data, eocd + 10))
         // 条目数上限：防恶意/异常 zip 撑爆内存
-        guard total <= AIAttachmentLimits.maxZipEntries else { return nil }
+        guard total <= AIAttachmentLimits.maxZipEntries else {
+            return .failure(.tooManyEntries)
+        }
         var offset = Int(readUInt32(data, eocd + 16))
         var result: [AIZipEntry] = []
         result.reserveCapacity(total)
         for _ in 0..<total {
             guard offset + 46 <= data.count,
-                  readUInt32(data, offset) == 0x0201_4b50 else { return nil }
+                  readUInt32(data, offset) == 0x0201_4b50 else {
+                return .failure(.corrupt)
+            }
+            // 通用标志 bit0 = 条目加密：逐条目标记跳过，
+            // 不整包失败（字体/图片加密不波及正文明文）
+            let isEncrypted = readUInt16(data, offset + 8) & 0x0001 != 0
             let method = readUInt16(data, offset + 10)
             let compressed = Int(readUInt32(data, offset + 20))
             let uncompressed = Int(readUInt32(data, offset + 24))
@@ -1070,22 +1544,26 @@ enum AIZipReader {
             let commentLength = Int(readUInt16(data, offset + 32))
             let localOffset = Int(readUInt32(data, offset + 42))
             let nameStart = offset + 46
-            guard nameStart + nameLength <= data.count else { return nil }
+            guard nameStart + nameLength <= data.count else {
+                return .failure(.corrupt)
+            }
             let nameData = data.subdata(in: nameStart..<(nameStart + nameLength))
             let name = String(data: nameData, encoding: .utf8)
                 ?? String(decoding: nameData, as: UTF8.self)
             result.append(AIZipEntry(name: name, method: method,
                                      compressedSize: compressed,
                                      uncompressedSize: uncompressed,
-                                     localHeaderOffset: localOffset))
+                                     localHeaderOffset: localOffset,
+                                     isEncrypted: isEncrypted))
             offset = nameStart + nameLength + extraLength + commentLength
         }
-        return result
+        return .success(result)
     }
 
     static func extract(_ entry: AIZipEntry, from data: Data) -> Data? {
         let offset = entry.localHeaderOffset
-        guard offset + 30 <= data.count,
+        guard !entry.isEncrypted,
+              offset + 30 <= data.count,
               readUInt32(data, offset) == 0x0403_4b50,
               entry.uncompressedSize <= maxEntryBytes else { return nil }
         let nameLength = Int(readUInt16(data, offset + 26))

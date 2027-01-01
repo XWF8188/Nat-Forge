@@ -1498,6 +1498,7 @@ struct AIAttachmentPreviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if attachment.kind == .image,
+                       !AIAttachmentLoader.isSensitiveAttachment(attachment),
                        let base64 = attachment.base64 {
                         AIAttachmentBase64ImageView(
                             base64: base64,

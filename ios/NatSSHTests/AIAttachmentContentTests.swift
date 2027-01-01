@@ -185,6 +185,96 @@ final class AIAttachmentContentTests: XCTestCase {
         XCTAssertTrue(long.truncated)
     }
 
+    func testAttachmentCardPreviewCappedAt300() {
+        XCTAssertEqual(AIAttachmentDisplayLogic.maxVisibleTextChars, 300)
+        let visible = AIAttachmentDisplayLogic.visibleText(
+            String(repeating: "字", count: 2_000),
+            limit: AIAttachmentDisplayLogic.maxVisibleTextChars)
+        XCTAssertEqual(visible.text.count, 300)
+        XCTAssertTrue(visible.truncated)
+    }
+
+    func testSensitiveAttachmentNameAndContentMarker() {
+        XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachmentName(
+            "argossh-backup-2026.json"))
+        XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachmentName(
+            "my-secret.txt"))
+        XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachmentName(
+            "api-token.json"))
+        XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachmentName(
+            "server-key.pem"))
+        XCTAssertFalse(AIAttachmentLoader.isSensitiveAttachmentName(
+            "小说.epub"))
+        XCTAssertFalse(AIAttachmentLoader.isSensitiveAttachmentName(
+            "report.pdf"))
+        XCTAssertTrue(AIAttachmentLoader.hasSensitiveContentMarker(
+            "{\"encrypted\":\"abc\",\"salt\":\"x\"}"))
+        XCTAssertFalse(AIAttachmentLoader.hasSensitiveContentMarker(
+            "这篇文章讨论 encryption 的历史"))
+        let blocked = AIAttachmentLoader.sensitiveAttachment(
+            name: "argossh-backup.json", byteCount: 123,
+            storedRelativePath: nil)
+        XCTAssertNil(blocked.textContent)
+        // 文案口径限定已知标记，不称完整阻断。
+        XCTAssertTrue(blocked.note?.contains("已按已知敏感标记拦截") == true)
+        XCTAssertTrue(blocked.note?.contains("不保证识别所有敏感内容") == true)
+    }
+
+    func testSensitiveNameWordBoundaries() {
+        // 真备份/凭据仍拦
+        for name in ["natssh-backup.json", "argossh-backup.json", "backup.json",
+                     "backup-20261231.zip", "backup.tar.gz",
+                     "my-backup.mov", "client-secret.json",
+                     "apiToken.txt", "credentials.json",
+                     "backup2026.json", "private-key.pem",
+                     "service-account.json"] {
+            XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachmentName(name),
+                          name)
+        }
+        // 正常文件不误拦：描述词后缀 / 整词含敏感子串
+        for name in ["backup-report.pdf", "backup-plan.md",
+                     "token-usage.csv", "secret-menu.txt",
+                     "password-policy.pdf", "secretary.txt",
+                     "tokenizer.py", "keyboard.jpg",
+                     "monkey.png", "backupReport.docx"] {
+            XCTAssertFalse(AIAttachmentLoader.isSensitiveAttachmentName(name),
+                           name)
+        }
+    }
+
+    func testSensitiveVisualAttachmentsNotDirectDisplayed() {
+        // 敏感图片/视频/PDF/音频统一判定，显示分类降为文件卡，
+        // 不直显视觉内容。
+        let image = AIAttachment(kind: .image, name: "my-secret.jpg",
+                                 mimeType: "image/jpeg", base64: "aGVsbG8=")
+        let video = AIAttachment(kind: .video, name: "backup.mov",
+                                 mimeType: "video/quicktime",
+                                 frameBase64s: ["aGVsbG8="],
+                                 transcript: "转写")
+        let pdf = AIAttachment(kind: .file, name: "api-token.pdf",
+                               mimeType: "application/pdf",
+                               frameBase64s: ["aGVsbG8="])
+        let audio = AIAttachment(kind: .file, name: "password.m4a",
+                                 mimeType: "audio/mp4",
+                                 transcript: "转写")
+        for att in [image, video, pdf, audio] {
+            XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachment(att),
+                          att.name)
+            XCTAssertEqual(AIAttachmentDisplayLogic.category(for: att),
+                           .unrecognized, att.name)
+        }
+        // 正常视觉附件不受影响
+        let normal = AIAttachment(kind: .image, name: "photo.jpg",
+                                  mimeType: "image/jpeg", base64: "aGVsbG8=")
+        XCTAssertFalse(AIAttachmentLoader.isSensitiveAttachment(normal))
+        XCTAssertEqual(AIAttachmentDisplayLogic.category(for: normal),
+                       .image)
+        // 正文已知标记同样统一判定
+        let marked = AIAttachment(kind: .file, name: "data.json",
+                                  textContent: "{\"encrypted\":\"x\"}")
+        XCTAssertTrue(AIAttachmentLoader.isSensitiveAttachment(marked))
+    }
+
     func testHasNonWhitespaceLimitedScan() {
         XCTAssertFalse(AIAttachmentDisplayLogic.hasNonWhitespace(nil))
         XCTAssertFalse(AIAttachmentDisplayLogic.hasNonWhitespace(""))
@@ -479,6 +569,200 @@ final class AIAttachmentContentTests: XCTestCase {
             "shared/ch.xhtml")
     }
 
+    func testEPUBMultilineBlocksPartialCountAndDedup() {
+        // 多行 head/script/style 整块去除不漏入正文
+        let multiline = """
+        <html><head>
+        <title>多行标题不应出现</title>
+        <style>
+        p { color: red; }
+        </style>
+        </head><body>
+        <script>
+        var leaked = 1;
+        console.log(leaked);
+        </script>
+        <p>正文保留</p>
+        </body></html>
+        """
+        let converted = AIAttachmentLoader.htmlToText(multiline)
+        XCTAssertTrue(converted.contains("正文保留"))
+        XCTAssertFalse(converted.contains("多行标题"))
+        XCTAssertFalse(converted.contains("color"))
+        XCTAssertFalse(converted.contains("leaked"))
+        // 大章输入截断：输出受 limit 约束，未闭合 script 尾不漏
+        let huge = "<p>" + String(repeating: "字", count: 500_000)
+            + "</p><script>" + String(repeating: "x", count: 500_000)
+        let capped = AIAttachmentLoader.htmlToText(huge, limit: 1_000)
+        XCTAssertLessThanOrEqual(capped.count, 1_001)
+        XCTAssertFalse(capped.contains("x"))
+        // 部分抽取计数：spine 重复去重、缺失章计数、note 明说
+        let container = """
+        <?xml version="1.0"?><container><rootfiles>
+        <rootfile full-path="content.opf"/>
+        </rootfiles></container>
+        """
+        let opf = """
+        <package><manifest>
+        <item id="c1" href="ch1.xhtml"/>
+        <item id="gone" href="gone.xhtml"/>
+        </manifest><spine>
+        <itemref idref="c1"/><itemref idref="c1"/>
+        <itemref idref="gone"/>
+        </spine></package>
+        """
+        let epub = Self.makeZip(entries: [
+            (name: "META-INF/container.xml",
+             data: Data(container.utf8), deflate: true),
+            (name: "content.opf", data: Data(opf.utf8), deflate: true),
+            (name: "ch1.xhtml",
+             data: Data("<p>唯一章节</p>".utf8), deflate: true),
+        ])
+        let extraction = AIAttachmentLoader.extractEPUB(data: epub)
+        XCTAssertEqual(extraction?.extractedChapters, 1)
+        XCTAssertEqual(extraction?.totalChapters, 2)
+        XCTAssertEqual(extraction?.skippedMissing, 1)
+        XCTAssertEqual(extraction?.text, "唯一章节")
+        let att = AIAttachmentLoader.epubAttachment(
+            data: epub, name: "partial.epub")
+        XCTAssertTrue(att.note?.contains("1/2 章") == true)
+        XCTAssertTrue(att.note?.contains("跳过 1 章") == true)
+        XCTAssertTrue(att.note?.contains("缺失 1") == true)
+        // 去重保序纯函数
+        XCTAssertEqual(AIAttachmentLoader.dedupedChapterPaths(
+            ["a", "b", "a", "c", "b"]), ["a", "b", "c"])
+    }
+
+    func testEPUBManyEntriesAndFailureReasons() {
+        // 大部头小说：条目超旧上限 2000 不整本失败，
+        // 图片等非文本条目不影响 spine 正文抽取
+        var entries: [(name: String, data: Data, deflate: Bool)] = [
+            (name: "META-INF/container.xml",
+             data: Data("<container><rootfiles><rootfile full-path=\"content.opf\"/></rootfiles></container>".utf8),
+             deflate: true),
+            (name: "content.opf",
+             data: Data("<package><manifest><item id=\"c1\" href=\"ch1.xhtml\"/></manifest><spine><itemref idref=\"c1\"/></spine></package>".utf8),
+             deflate: true),
+            (name: "ch1.xhtml",
+             data: Data("<p>大书正文</p>".utf8), deflate: true),
+        ]
+        for i in 0..<3_000 {
+            entries.append((name: "images/\(i).jpg",
+                            data: Data([0xFF, 0xD8]), deflate: false))
+        }
+        let epub = Self.makeZip(entries: entries)
+        let att = AIAttachmentLoader.epubAttachment(
+            data: epub, name: "novel.epub")
+        XCTAssertTrue(att.textContent?.contains("大书正文") == true)
+        XCTAssertTrue(att.note?.contains("1/1 章") == true)
+        // 失败原因细分：非 zip 明说损坏，不笼统
+        let broken = AIAttachmentLoader.epubAttachment(
+            data: Data(repeating: 0x41, count: 100), name: "x.epub")
+        XCTAssertTrue(broken.note?.contains("不是有效的 EPUB") == true)
+        XCTAssertEqual(AIAttachmentLimits.maxZipEntries, 20_000)
+        // 扫描上限收紧：正文 60k，25MB 钳住稀疏大书总输入
+        XCTAssertEqual(AIAttachmentLimits.maxEPUBScannedBytes, 25_000_000)
+    }
+
+    /// 改中央目录中某条目的加密标志/虚报解压大小（测试构造）。
+    private static func patchCentralEntry(_ epub: Data, name: String,
+                                          encrypted: Bool = false,
+                                          fakeUncompressed: UInt32? = nil)
+        -> Data {
+        var data = epub
+        guard let range = data.range(of: Data(name.utf8),
+                                     options: .backwards)
+        else { return data }
+        let header = range.lowerBound - 46
+        if encrypted {
+            data[header + 8] |= 0x01
+        }
+        if let fakeUncompressed {
+            for i in 0..<4 {
+                data[header + 24 + i] =
+                    UInt8((fakeUncompressed >> UInt32(i * 8)) & 0xFF)
+            }
+        }
+        return data
+    }
+
+    func testEPUBOverLimitFirstChapterAndEncryptedEntries() {
+        let container = "<container><rootfiles><rootfile full-path=\"content.opf\"/></rootfiles></container>"
+        let opf = """
+        <package><manifest>
+        <item id="c1" href="ch1.xhtml"/>
+        <item id="c2" href="ch2.xhtml"/>
+        <item id="f" href="font.ttf"/>
+        </manifest><spine>
+        <itemref idref="c1"/><itemref idref="c2"/>
+        </spine></package>
+        """
+        let base = Self.makeZip(entries: [
+            (name: "META-INF/container.xml",
+             data: Data(container.utf8), deflate: true),
+            (name: "content.opf", data: Data(opf.utf8), deflate: true),
+            (name: "ch1.xhtml",
+             data: Data("<p>第一章</p>".utf8), deflate: true),
+            (name: "ch2.xhtml",
+             data: Data("<p>第二章正文</p>".utf8), deflate: true),
+            (name: "font.ttf", data: Data([0, 1, 2]), deflate: false),
+        ])
+        // 首章目录虚报 200MB 超扫描上限：只跳单章，后续小章照抽
+        let fake = Self.patchCentralEntry(
+            base, name: "ch1.xhtml", fakeUncompressed: 200_000_000)
+        let fakeExtraction = AIAttachmentLoader.extractEPUB(data: fake)
+        XCTAssertEqual(fakeExtraction?.extractedChapters, 1)
+        XCTAssertEqual(fakeExtraction?.skippedOverLimit, 1)
+        XCTAssertTrue(fakeExtraction?.text.contains("第二章正文") == true)
+        // DRM 只加密字体：正文明文照抽，不整本失败
+        let fontEncrypted = Self.patchCentralEntry(
+            base, name: "font.ttf", encrypted: true)
+        let fontAtt = AIAttachmentLoader.epubAttachment(
+            data: fontEncrypted, name: "drm.epub")
+        XCTAssertTrue(fontAtt.textContent?.contains("第一章") == true)
+        XCTAssertTrue(fontAtt.note?.contains("2/2 章") == true)
+        // 一章加密一章明文：跳加密章，note 明说
+        let chapterEncrypted = Self.patchCentralEntry(
+            base, name: "ch1.xhtml", encrypted: true)
+        let chapterAtt = AIAttachmentLoader.epubAttachment(
+            data: chapterEncrypted, name: "drm2.epub")
+        XCTAssertTrue(chapterAtt.textContent?.contains("第二章正文") == true)
+        XCTAssertTrue(chapterAtt.note?.contains("1/2 章") == true)
+        XCTAssertTrue(chapterAtt.note?.contains("加密未抽 1") == true)
+        // spine 全加密才整本无正文
+        var allEncrypted = Self.patchCentralEntry(
+            base, name: "ch1.xhtml", encrypted: true)
+        allEncrypted = Self.patchCentralEntry(
+            allEncrypted, name: "ch2.xhtml", encrypted: true)
+        XCTAssertNil(AIAttachmentLoader.extractEPUB(data: allEncrypted))
+        // zip/Office 同理不整包拒：加密文本跳过、明文照抽
+        let zipBase = Self.makeZip(entries: [
+            (name: "a.txt", data: Data("明文内容".utf8), deflate: false),
+            (name: "b.txt", data: Data("加密内容".utf8), deflate: false),
+        ])
+        let zipEncrypted = Self.patchCentralEntry(
+            zipBase, name: "b.txt", encrypted: true)
+        let zipAtt = AIAttachmentLoader.zipAttachment(
+            data: zipEncrypted, name: "x.zip")
+        XCTAssertTrue(zipAtt.textContent?.contains("明文内容") == true)
+        XCTAssertFalse(zipAtt.textContent?.contains("加密内容") == true)
+        XCTAssertTrue(zipAtt.note?.contains("1 个加密文件已跳过") == true)
+        let xlsxBase = Self.makeZip(entries: [
+            (name: "xl/sharedStrings.xml",
+             data: Data("<sst><si><t>共享文本</t></si></sst>".utf8),
+             deflate: true),
+            (name: "xl/worksheets/sheet1.xml",
+             data: Data("<worksheet><sheetData><row><c><v>42</v></c></row></sheetData></worksheet>".utf8),
+             deflate: true),
+        ])
+        let xlsxEncrypted = Self.patchCentralEntry(
+            xlsxBase, name: "xl/worksheets/sheet1.xml", encrypted: true)
+        let office = AIAttachmentLoader.extractOffice(
+            data: xlsxEncrypted, ext: "xlsx")
+        XCTAssertTrue(office?.text.contains("共享文本") == true)
+        XCTAssertEqual(office?.skippedEncrypted, 1)
+    }
+
     // MARK: 视频海报保底 / 进度 / 转写失败分类
 
     func testVideoPosterAndProgressLogic() {
@@ -498,6 +782,30 @@ final class AIAttachmentContentTests: XCTestCase {
             domain: "AssistantErrorDomain", code: 1110), "未识别到语音内容")
         XCTAssertTrue(AIAttachmentLoader.transcriptionFailureReason(
             domain: "kLSRErrorDomain", code: 203).contains("203"))
+        // seek 海报守卫：未就绪未播放开头才 seek；已播放/
+        // 已就绪不拉回开头
+        XCTAssertTrue(AIAttachmentDisplayLogic.shouldSeekForPoster(
+            isReady: false, isPlaying: false, currentSeconds: 0))
+        XCTAssertFalse(AIAttachmentDisplayLogic.shouldSeekForPoster(
+            isReady: false, isPlaying: true, currentSeconds: 0))
+        XCTAssertFalse(AIAttachmentDisplayLogic.shouldSeekForPoster(
+            isReady: false, isPlaying: false, currentSeconds: 5))
+        XCTAssertFalse(AIAttachmentDisplayLogic.shouldSeekForPoster(
+            isReady: true, isPlaying: false, currentSeconds: 0))
+        // 撤海报守卫：seek 成功+代次未变+同一播放器才撤；
+        // 失败保留海报，旧 completion 不串扰
+        XCTAssertTrue(AIAttachmentDisplayLogic.shouldRevealPoster(
+            seekFinished: true, generationMatches: true,
+            samePlayer: true))
+        XCTAssertFalse(AIAttachmentDisplayLogic.shouldRevealPoster(
+            seekFinished: false, generationMatches: true,
+            samePlayer: true))
+        XCTAssertFalse(AIAttachmentDisplayLogic.shouldRevealPoster(
+            seekFinished: true, generationMatches: false,
+            samePlayer: true))
+        XCTAssertFalse(AIAttachmentDisplayLogic.shouldRevealPoster(
+            seekFinished: true, generationMatches: true,
+            samePlayer: false))
     }
 
     // MARK: 测试用最小 zip 构造（CRC 置 0，读取器不校验 CRC）
@@ -570,8 +878,8 @@ final class AIAttachmentContentTests: XCTestCase {
     // MARK: PDF 版面重排
 
     private func box(_ character: Character, x: Double, y: Double,
-                     width: Double = 10, height: Double = 10) -> AIAttachmentLoader.PDFTextLayout.CharBox {
-        AIAttachmentLoader.PDFTextLayout.CharBox(character: character, x: x, y: y,
+                     width: Double = 10, height: Double = 10) -> PDFTextLayout.CharBox {
+        PDFTextLayout.CharBox(character: character, x: x, y: y,
                               width: width, height: height)
     }
 
@@ -579,18 +887,18 @@ final class AIAttachmentContentTests: XCTestCase {
         // page.string 会拆成竖排单字的标签：同行逐字定位、输入乱序
         let boxes = [box("票", x: 30, y: 700), box("发", x: 10, y: 700),
                      box("电", x: 20, y: 701), box("子", x: 40, y: 699)]
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.layoutText(boxes: boxes), "发电票子")
+        XCTAssertEqual(PDFTextLayout.layoutText(boxes: boxes), "发电票子")
     }
 
     func testPDFLayoutKeepsNormalParagraphLines() {
-        var boxes: [AIAttachmentLoader.PDFTextLayout.CharBox] = []
+        var boxes: [PDFTextLayout.CharBox] = []
         for (index, character) in "Hello world".enumerated() where character != " " {
             boxes.append(box(character, x: Double(index) * 6, y: 700, width: 5))
         }
         for (index, character) in "第二行".enumerated() {
             boxes.append(box(character, x: Double(index) * 10, y: 680))
         }
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.layoutText(boxes: boxes),
+        XCTAssertEqual(PDFTextLayout.layoutText(boxes: boxes),
                        "Hello world\n第二行")
     }
 
@@ -601,18 +909,43 @@ final class AIAttachmentContentTests: XCTestCase {
             box("称", x: 20, y: 660), box("名", x: 10, y: 660),
             box("0", x: 200, y: 640), box("品", x: 10, y: 640),
         ]
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.layoutText(boxes: boxes),
+        XCTAssertEqual(PDFTextLayout.layoutText(boxes: boxes),
                        "名称  金额\n品  0")
     }
 
     func testPDFTidyMergesSingleCharLinesAndCollapsesBlanks() {
         let raw = "发\n票\n代\n码\n\n\n\n金额  100\n\n备注说明"
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.tidy(raw), "发票代码\n\n金额 100\n\n备注说明")
+        XCTAssertEqual(PDFTextLayout.tidy(raw), "发票代码\n\n金额 100\n\n备注说明")
     }
 
     func testPDFTidyKeepsNormalParagraph() {
         let raw = "第一段文字内容。\n第二行继续。\n\n新段落。"
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.tidy(raw), raw)
+        XCTAssertEqual(PDFTextLayout.tidy(raw), raw)
+    }
+
+    func testPDFTwoColumnDetectionFallsBack() {
+        // 双栏：多行左右各长文本段，逐行重排会交错
+        var boxes: [PDFTextLayout.CharBox] = []
+        for row in 0..<6 {
+            let y = 700 - Double(row) * 20
+            for index in 0..<12 {
+                boxes.append(box("左", x: Double(index) * 10, y: y))
+                boxes.append(box("右", x: 300 + Double(index) * 10, y: y))
+            }
+        }
+        XCTAssertTrue(PDFTextLayout.isTwoColumn(boxes: boxes))
+        XCTAssertNil(PDFTextLayout.layoutTextIfSingleColumn(boxes: boxes))
+        // 表格短单元格不算双栏，版面重排保留
+        let table = [
+            box("额", x: 210, y: 660), box("金", x: 200, y: 660),
+            box("称", x: 20, y: 660), box("名", x: 10, y: 660),
+            box("0", x: 200, y: 640), box("品", x: 10, y: 640),
+            box("1", x: 200, y: 620), box("类", x: 10, y: 620),
+            box("2", x: 200, y: 600), box("项", x: 10, y: 600),
+        ]
+        XCTAssertFalse(PDFTextLayout.isTwoColumn(boxes: table))
+        XCTAssertNotNil(PDFTextLayout.layoutTextIfSingleColumn(
+            boxes: table))
     }
 
 }
