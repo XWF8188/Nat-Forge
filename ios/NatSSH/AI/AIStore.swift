@@ -93,31 +93,24 @@ final class AIStore: ObservableObject {
         func isCurrent(_ generation: Int) -> Bool { current == generation }
     }
 
-    /// 线程安全写锁盒：任意线程持锁写快照，互斥保顺序。
-    /// 主线程等锁时泵 RunLoop 不硬阻塞：在途后台写的
-    /// defaults 落盘与 MainActor 完成回调都要主 RunLoop
-    /// 推进，主线程同步等锁会与之互等（CI 置顶测试挂死
-    /// 即此环：upsert 异步写在途，setPinned 同步 save
-    /// 等写锁，后台写等主线程推进，60 秒时限耗尽）。
-    /// 递归锁防 defaults 变更观察者在持锁线程重入 save
-    /// 自死锁；重入的内层写递增代次，外层逐键校验即停，
-    /// 不覆盖内层新数据。
+    /// 线程安全写锁盒：只护「代次校验 + 单键 defaults.set」
+    /// 这一小段临界区，JSON 编码在锁外完成。同步 save 在
+    /// 主线程等锁至多等一键 set，持锁方不编码、不回调主
+    /// 线程，等待有界。此前整份快照编码+12 键全程持锁，
+    /// 主线程同步 save 等在途后台写整份写完，泵 RunLoop
+    /// 又在 @MainActor 同步上下文重入主队列任务，CI 置顶
+    /// 测试即挂在此环（轮询本身有界、落达即返回，挂死
+    /// 只剩主线程同步等锁一环，三份保活未 end 佐证完成
+    /// 回调被饿住）。
     private final class SaveWriteLockBox: @unchecked Sendable {
-        private let lock = NSRecursiveLock()
+        private let lock = NSLock()
         func withLock(_ body: () -> Void) {
-            if Thread.isMainThread {
-                while !lock.try() {
-                    RunLoop.current.run(
-                        until: Date().addingTimeInterval(0.005))
-                }
-            } else {
-                lock.lock()
-            }
+            lock.lock()
             defer { lock.unlock() }
             body()
         }
-        /// 等在途写完成（排空）：主线程走泵 RunLoop 等待，
-        /// 与 withLock 同理不与后台写互等。
+        /// 排空：等正在进行的一键 set 结束即可。代次已递增
+        /// 时在途写下一键锁内校验即停，不再落旧数据。
         func drain() { withLock {} }
     }
 
@@ -170,7 +163,7 @@ final class AIStore: ObservableObject {
         pendingSaveTask = nil
         pendingSaveSnapshot = nil
         deferredSaveDirty = false
-        // 只排空在途写（持锁编码+写 defaults，不回调主线程）；
+        // 只排空正在进行的一键 set；编码在锁外，代次已递增，
         // 已排队未启动的旧写启动后代次校验即停，不覆盖恢复。
         // 不再 saveQueue.sync 等串行队列：队列前序异步写的完成
         // 回调要回主线程清状态，主线程同步等队列会互等挂住。
@@ -952,70 +945,65 @@ final class AIStore: ObservableObject {
     private nonisolated static func writeSaveSnapshot(
         _ snapshot: SaveSnapshot, to defaults: UserDefaults,
         generation: SaveGenerationBox, writeLock: SaveWriteLockBox) {
-        // 全程持写锁：与同步写/恢复排空互斥，键级不交错；
-        // 持锁只编码+写 defaults，不回调主线程，等待有界。
+        // 编码在锁外、逐键进行：旧快照任一键编码前发现
+        // 代次过期立即停写；锁内只做代次复核 + 单键 set，
+        // 复核与 set 原子，同步写递增代次后旧快照不可能
+        // 再落任何一键覆盖新数据。同步 save 等锁至多等
+        // 一键 set，不再等在途后台写整份编码+落盘。
+        func write<T: Encodable>(_ value: T, key: String) -> Bool {
+            guard generation.isCurrent(snapshot.generation) else {
+                return false
+            }
+            // 编码失败跳过该键继续其余键，与此前口径一致
+            guard let data = try? JSONEncoder().encode(value) else {
+                return true
+            }
+            var current = false
+            writeLock.withLock {
+                guard generation.isCurrent(snapshot.generation) else {
+                    return
+                }
+                defaults.set(data, forKey: key)
+                current = true
+            }
+            return current
+        }
+        guard write(snapshot.providers, key: "ai.providers.v1") else {
+            return
+        }
+        var idCurrent = false
         writeLock.withLock {
-        writeSaveSnapshotLocked(snapshot, to: defaults,
-                                generation: generation)
+            guard generation.isCurrent(snapshot.generation) else {
+                return
+            }
+            defaults.set(snapshot.activeProviderID?.uuidString,
+                         forKey: "ai.activeProviderID")
+            idCurrent = true
         }
-    }
-
-    private nonisolated static func writeSaveSnapshotLocked(
-        _ snapshot: SaveSnapshot, to defaults: UserDefaults,
-        generation: SaveGenerationBox) {
-        // 备份恢复已递增代次：旧快照逐键写前校验，
-        // 任一键写前发现过期立即停写，不覆盖恢复数据。
-        func current() -> Bool {
-            generation.isCurrent(snapshot.generation)
+        guard idCurrent else { return }
+        guard write(snapshot.settings, key: "ai.settings.v1") else {
+            return
         }
-        guard current() else { return }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.providers) {
-            defaults.set(data, forKey: "ai.providers.v1")
+        guard write(snapshot.conversations,
+                    key: "ai.conversations.v1") else { return }
+        guard write(snapshot.skills, key: "ai.skills.v1") else {
+            return
         }
-        guard current() else { return }
-        defaults.set(snapshot.activeProviderID?.uuidString,
-                     forKey: "ai.activeProviderID")
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.settings) {
-            defaults.set(data, forKey: "ai.settings.v1")
+        guard write(snapshot.sentMessages,
+                    key: "ai.sentMessages.v1") else { return }
+        guard write(snapshot.memories, key: "ai.memories.v1") else {
+            return
         }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.conversations) {
-            defaults.set(data, forKey: "ai.conversations.v1")
+        guard write(snapshot.contextFiles,
+                    key: "ai.contextFiles.v1") else { return }
+        guard write(snapshot.profiles, key: "ai.profiles.v1") else {
+            return
         }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.skills) {
-            defaults.set(data, forKey: "ai.skills.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.sentMessages) {
-            defaults.set(data, forKey: "ai.sentMessages.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.memories) {
-            defaults.set(data, forKey: "ai.memories.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.contextFiles) {
-            defaults.set(data, forKey: "ai.contextFiles.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.profiles) {
-            defaults.set(data, forKey: "ai.profiles.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.mcpServers) {
-            defaults.set(data, forKey: "ai.mcpServers.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.openChatIDs) {
-            defaults.set(data, forKey: "ai.openChatIDs.v1")
-        }
-        guard current() else { return }
-        if let data = try? JSONEncoder().encode(snapshot.modelUsageStats) {
-            defaults.set(data, forKey: "ai.usageStats.v1")
-        }
+        guard write(snapshot.mcpServers,
+                    key: "ai.mcpServers.v1") else { return }
+        guard write(snapshot.openChatIDs,
+                    key: "ai.openChatIDs.v1") else { return }
+        _ = write(snapshot.modelUsageStats, key: "ai.usageStats.v1")
     }
 
     /// 低频普通路径（改名/置顶/删除/上下文导入/设置变更等）：
@@ -1024,9 +1012,9 @@ final class AIStore: ObservableObject {
     /// 直接在调用线程完成，绝不 saveQueue.sync 等后台串行
     /// 队列：队列前序异步写的完成回调要回主线程清状态，主
     /// 线程同步等队列与之互等，CI 两轮长时间挂住即此环。
-    /// 先递增代次作废在途/排队旧快照（逐键校验即停），再
-    /// 持写锁写最新全量，旧快照不覆盖新数据；等写锁只等
-    /// 在途一份编码+写，持锁方不回调主线程，等待有界。
+    /// 先递增代次作废在途/排队旧快照（逐键锁内复核即停），
+    /// 再写最新全量，旧快照不覆盖新数据；编码在锁外，
+    /// 等写锁只等在途一键 set，持锁方不回调主线程。
     /// 低频路径可接受，高频路径走 saveCoalesced 不在此列。
     private func save() {
         if deferredSaveDepth > 0 {
