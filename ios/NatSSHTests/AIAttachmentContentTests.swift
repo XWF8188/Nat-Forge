@@ -878,8 +878,8 @@ final class AIAttachmentContentTests: XCTestCase {
     // MARK: PDF 版面重排
 
     private func box(_ character: Character, x: Double, y: Double,
-                     width: Double = 10, height: Double = 10) -> AIAttachmentLoader.PDFTextLayout.CharBox {
-        AIAttachmentLoader.PDFTextLayout.CharBox(character: character, x: x, y: y,
+                     width: Double = 10, height: Double = 10) -> PDFTextLayout.CharBox {
+        PDFTextLayout.CharBox(character: character, x: x, y: y,
                               width: width, height: height)
     }
 
@@ -887,18 +887,18 @@ final class AIAttachmentContentTests: XCTestCase {
         // page.string 会拆成竖排单字的标签：同行逐字定位、输入乱序
         let boxes = [box("票", x: 30, y: 700), box("发", x: 10, y: 700),
                      box("电", x: 20, y: 701), box("子", x: 40, y: 699)]
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.layoutText(boxes: boxes), "发电票子")
+        XCTAssertEqual(PDFTextLayout.layoutText(boxes: boxes), "发电票子")
     }
 
     func testPDFLayoutKeepsNormalParagraphLines() {
-        var boxes: [AIAttachmentLoader.PDFTextLayout.CharBox] = []
+        var boxes: [PDFTextLayout.CharBox] = []
         for (index, character) in "Hello world".enumerated() where character != " " {
             boxes.append(box(character, x: Double(index) * 6, y: 700, width: 5))
         }
         for (index, character) in "第二行".enumerated() {
             boxes.append(box(character, x: Double(index) * 10, y: 680))
         }
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.layoutText(boxes: boxes),
+        XCTAssertEqual(PDFTextLayout.layoutText(boxes: boxes),
                        "Hello world\n第二行")
     }
 
@@ -909,18 +909,18 @@ final class AIAttachmentContentTests: XCTestCase {
             box("称", x: 20, y: 660), box("名", x: 10, y: 660),
             box("0", x: 200, y: 640), box("品", x: 10, y: 640),
         ]
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.layoutText(boxes: boxes),
+        XCTAssertEqual(PDFTextLayout.layoutText(boxes: boxes),
                        "名称  金额\n品  0")
     }
 
     func testPDFTidyMergesSingleCharLinesAndCollapsesBlanks() {
         let raw = "发\n票\n代\n码\n\n\n\n金额  100\n\n备注说明"
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.tidy(raw), "发票代码\n\n金额 100\n\n备注说明")
+        XCTAssertEqual(PDFTextLayout.tidy(raw), "发票代码\n\n金额 100\n\n备注说明")
     }
 
     func testPDFTidyKeepsNormalParagraph() {
         let raw = "第一段文字内容。\n第二行继续。\n\n新段落。"
-        XCTAssertEqual(AIAttachmentLoader.PDFTextLayout.tidy(raw), raw)
+        XCTAssertEqual(PDFTextLayout.tidy(raw), raw)
     }
 
     func testPDFTwoColumnDetectionFallsBack() {
