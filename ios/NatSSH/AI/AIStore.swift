@@ -61,8 +61,9 @@ final class AIStore: ObservableObject {
     /// 落盘代次：备份恢复前递增作废在途旧快照写。写线程
     /// 逐键写前校验代次，旧代次立即停写，不覆盖恢复数据。
     private let saveGeneration = SaveGenerationBox()
-    /// 写互斥锁：同步写与后台异步写串行落 defaults 保顺序。
-    /// 持锁方只编码+写 defaults，绝不回调主线程，等待有界。
+    /// 写互斥锁：护代次复核+单键 set 原子性，备份恢复
+    /// 排空也靠它。全部写已串行在 saveQueue，锁不再是
+    /// 同步/异步写之间的顺序机制。
     private let saveWriteLock = SaveWriteLockBox()
     /// flush 保活：进后台时若最新份还在排队等在途写完，
     /// 保活撑到续写完成才结束，不只保当前一份。
@@ -94,14 +95,10 @@ final class AIStore: ObservableObject {
     }
 
     /// 线程安全写锁盒：只护「代次校验 + 单键 defaults.set」
-    /// 这一小段临界区，JSON 编码在锁外完成。同步 save 在
-    /// 主线程等锁至多等一键 set，持锁方不编码、不回调主
-    /// 线程，等待有界。此前整份快照编码+12 键全程持锁，
-    /// 主线程同步 save 等在途后台写整份写完，泵 RunLoop
-    /// 又在 @MainActor 同步上下文重入主队列任务，CI 置顶
-    /// 测试即挂在此环（轮询本身有界、落达即返回，挂死
-    /// 只剩主线程同步等锁一环，三份保活未 end 佐证完成
-    /// 回调被饿住）。
+    /// 这一小段临界区，JSON 编码在锁外完成。全部写串行在
+    /// saveQueue 后锁只剩原子性与恢复排空用途；CI 置顶
+    /// 测试挂死环不在锁本身（两轮改锁未解），真环是主
+    /// 线程同步写与后台异步写并发 set 同一 suite，见 save()。
     private final class SaveWriteLockBox: @unchecked Sendable {
         private let lock = NSLock()
         func withLock(_ body: () -> Void) {
@@ -165,8 +162,8 @@ final class AIStore: ObservableObject {
         deferredSaveDirty = false
         // 只排空正在进行的一键 set；编码在锁外，代次已递增，
         // 已排队未启动的旧写启动后代次校验即停，不覆盖恢复。
-        // 不再 saveQueue.sync 等串行队列：队列前序异步写的完成
-        // 回调要回主线程清状态，主线程同步等队列会互等挂住。
+        // 不 saveQueue.sync 排空整队：在途写代次校验即停，
+        // 排队旧写启动后同样停，恢复写入不被覆盖。
         saveWriteLock.drain()
     }
 
@@ -948,8 +945,8 @@ final class AIStore: ObservableObject {
         // 编码在锁外、逐键进行：旧快照任一键编码前发现
         // 代次过期立即停写；锁内只做代次复核 + 单键 set，
         // 复核与 set 原子，同步写递增代次后旧快照不可能
-        // 再落任何一键覆盖新数据。同步 save 等锁至多等
-        // 一键 set，不再等在途后台写整份编码+落盘。
+        // 再落任何一键覆盖新数据。本函数只在 saveQueue
+        // 串行执行（同步 save 经 sync 派入），无并发 set。
         func write<T: Encodable>(_ value: T, key: String) -> Bool {
             guard generation.isCurrent(snapshot.generation) else {
                 return false
@@ -1008,14 +1005,18 @@ final class AIStore: ObservableObject {
 
     /// 低频普通路径（改名/置顶/删除/上下文导入/设置变更等）：
     /// 同步落盘语义——返回前 defaults 已是最新值，调用方与
-    /// 恢复/重读立即读得到，不出现改名后读回旧值。编码与写
-    /// 直接在调用线程完成，绝不 saveQueue.sync 等后台串行
-    /// 队列：队列前序异步写的完成回调要回主线程清状态，主
-    /// 线程同步等队列与之互等，CI 两轮长时间挂住即此环。
-    /// 先递增代次作废在途/排队旧快照（逐键锁内复核即停），
-    /// 再写最新全量，旧快照不覆盖新数据；编码在锁外，
-    /// 等写锁只等在途一键 set，持锁方不回调主线程。
-    /// 低频路径可接受，高频路径走 saveCoalesced 不在此列。
+    /// 恢复/重读立即读得到，不出现改名后读回旧值。
+    /// 整份写派到串行 saveQueue 并 sync 等待：全部 defaults
+    /// 写只在同一串行队列发生，主线程不再与后台异步写并发
+    /// set 同一 suite（cfprefsd 并发写互等，CI 置顶测试
+    /// 同步+异步并发写四轮挂住、纯后台写的合并/延迟测试
+    /// 却过，即此环；改写锁两轮未解，环不在锁本身）。
+    /// sync 等待不互等：队列块内只编码+写 defaults+清在途
+    /// 标记，完成回调是异步 enqueue 的 MainActor Task，
+    /// 不同步回主线程；AIStore 是 @MainActor、save 只在
+    /// 主线程调用，队列无重入。先递增代次作废在途/排队
+    /// 旧快照（逐键锁内复核即停），再写最新全量，旧快照
+    /// 不覆盖新数据。低频路径可接受，高频走 saveCoalesced。
     private func save() {
         if deferredSaveDepth > 0 {
             deferredSaveDirty = true
@@ -1027,9 +1028,14 @@ final class AIStore: ObservableObject {
         deferredSaveDirty = false
         saveGeneration.bump()
         let snapshot = makeSaveSnapshot()
-        Self.writeSaveSnapshot(snapshot, to: defaults,
-                               generation: saveGeneration,
-                               writeLock: saveWriteLock)
+        let defaults = self.defaults
+        let generation = self.saveGeneration
+        let writeLock = self.saveWriteLock
+        saveQueue.sync {
+            Self.writeSaveSnapshot(snapshot, to: defaults,
+                                   generation: generation,
+                                   writeLock: writeLock)
+        }
     }
 
     /// 高频路径（流式 upsert/用量记录）：只交最新快照合并
