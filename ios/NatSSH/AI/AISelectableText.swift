@@ -18,9 +18,10 @@ struct AISelectableText: UIViewRepresentable {
     }
 
     init(text: String, font: UIFont, color: UIColor, maxLines: Int = 0) {
-        self.attributed = NSAttributedString(
-            string: text,
-            attributes: [.font: font, .foregroundColor: color])
+        // 身份缓存：每帧新建富文本会让 updateUIView 对长文
+        // 做深比较，缓存命中返回同一对象直接跳过。
+        self.attributed = AIInlineMarkdown.plainAttributed(
+            text, font: font, color: color)
         self.maxLines = maxLines
     }
 
@@ -122,6 +123,19 @@ struct AISelectableText: UIViewRepresentable {
 extension AIInlineMarkdown {
     /// 行内富文本缓存：同一文本+字号+颜色只解析一次，返回同一对象供身份比较
     private static let nsCache = NSCache<NSString, NSAttributedString>()
+
+    /// 纯文本富文本缓存：与行内共用同一缓存表（键带 plain
+    /// 前缀区分），返回同一对象供身份比较跳过深比较。
+    static func plainAttributed(_ text: String, font: UIFont,
+                                color: UIColor) -> NSAttributedString {
+        let key = "plain|\(font.fontName)|\(font.pointSize)|\(color)|\(text)" as NSString
+        if let hit = nsCache.object(forKey: key) { return hit }
+        let result = NSAttributedString(
+            string: text,
+            attributes: [.font: font, .foregroundColor: color])
+        nsCache.setObject(result, forKey: key)
+        return result
+    }
 
     static func nsAttributed(_ text: String, baseFont: UIFont, baseColor: UIColor) -> NSAttributedString {
         let key = "\(baseFont.fontName)|\(baseFont.pointSize)|\(baseColor)|\(text)" as NSString

@@ -165,7 +165,7 @@ final class BackupTests: XCTestCase {
     /// 恢复后热刷新：store 重读 defaults 立即生效，键被删时清内存不残留，
     /// 不用重启 App（v1.1.5 修复）。
     @MainActor
-    func testStoresReloadFromDefaultsAfterRestore() throws {
+    func testStoresReloadFromDefaultsAfterRestore() async throws {
         let suite = "backup-reload-test-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -177,6 +177,13 @@ final class BackupTests: XCTestCase {
         old.messages = [AIMessage(role: .user, content: "hi")]
         ai.upsertConversation(old)
         XCTAssertEqual(ai.conversations.count, 1)
+        // 与真实恢复流程一致：等落盘、恢复写入前先作废排空在途旧写
+        let saveDeadline = Date().addingTimeInterval(10)
+        while ai.hasPendingSave, Date() < saveDeadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(ai.hasPendingSave)
+        ai.prepareForRestore()
         var restored = AIConversation()
         restored.title = "restored"
         restored.messages = [AIMessage(role: .user, content: "yo")]

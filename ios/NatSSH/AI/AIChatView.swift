@@ -64,6 +64,12 @@ final class AIChatEngine: ObservableObject {
     /// 弹确认前都比对代次，删除/恢复/clear 后旧任务不复活会话、
     /// 不清掉新一轮的 isStreaming/isCompacting。
     private var generation = 0
+    /// 本轮已知凭据缓存：runTurn 开始时后台收集一次，
+    /// 历史脱敏/工具结果/工具命令/MCP 参数共用。收集要
+    /// 读全部服务器钥匙串 + 扫全部部署预设（dictionary
+    /// Representation 复制全部 defaults），此前每轮每
+    /// 工具调用都在主线程重跑，是发送空白的阻塞点之一。
+    private var turnSecrets: [String]?
 
     private func isCurrentGeneration(_ gen: Int) -> Bool {
         gen == generation && !Task.isCancelled
@@ -72,7 +78,9 @@ final class AIChatEngine: ObservableObject {
     /// 代次守卫落盘：旧任务的 upsert 直接丢弃。
     private func upsertIfCurrent(ai: AIStore, generation gen: Int) {
         guard gen == generation else { return }
+        ai.beginDeferredSave()
         ai.upsertConversation(conversation)
+        ai.endDeferredSave()
     }
 
     /// 消息截断/压缩后清理被删消息的附件原文件：确认无现存会话、
@@ -199,13 +207,22 @@ final class AIChatEngine: ObservableObject {
             }
             let client = AIClient(provider: provider, apiKey: ai.apiKey(for: provider),
                                   settings: ai.settings, socks5Password: ai.socks5Password)
+            // 压缩转录是全历史脱敏扫描，密钥收集+转录放后台，
+            // 不阻塞主线程整屏冻结。
+            await prepareTurnSecrets(ai: ai, server: lastContext?.server, generation: gen)
+            guard isCurrentGeneration(gen) else { return }
+            let secrets = knownSecrets(ai: ai, server: lastContext?.server)
+            let transcript = await Task.detached(
+                priority: .userInitiated) {
+                AICompactLogic.transcript(messages: original,
+                                          knownSecrets: secrets)
+            }.value
+            guard isCurrentGeneration(gen) else { return }
             var summary = ""
             do {
                 for try await event in client.streamChat(
                     system: AICompactLogic.summaryInstruction,
-                    history: [AIMessage(role: .user,
-                                        content: AICompactLogic.transcript(messages: original,
-                                                           knownSecrets: knownSecrets(ai: ai, server: lastContext?.server)))],
+                    history: [AIMessage(role: .user, content: transcript)],
                     toolsEnabled: false) {
                     switch event {
                     case .textDelta(let delta): summary += delta
@@ -241,26 +258,66 @@ final class AIChatEngine: ObservableObject {
     /// 本机已知真实凭据（脱敏器精确打码用）：各服务商 API Key、SOCKS5 密码、
     /// 全部服务器 SSH 密码/私钥/私钥口令、全部部署预设的节点密钥（VLESS uuid）、MCP 令牌。
     /// 只在本机内存里传给脱敏器，绝不进系统提示词/模型上下文/MCP 参数。
+    /// 本轮已收集则直接用缓存；未收集（压缩等单点路径）才同步收集。
     private func knownSecrets(ai: AIStore, server: ServerProfile?) -> [String] {
-        var secrets = ai.providers.map { ai.apiKey(for: $0) }
-        secrets.append(ai.socks5Password)
-        secrets += ai.mcpServers.map { ai.mcpToken(for: $0) }
+        if let turnSecrets { return turnSecrets }
+        return Self.collectKnownSecrets(
+            providerIDs: ai.providers.map(\.id),
+            mcpServerIDs: ai.mcpServers.map(\.id),
+            serverID: server?.id)
+    }
+
+    /// 凭据收集本体（只读钥匙串/UserDefaults，可后台执行）：
+    /// 全部已存服务器的 SSH 密码/私钥/私钥口令（不只目标机），
+    /// 参数/输出里出现哪台的都不许外发。
+    private nonisolated static func collectKnownSecrets(
+        providerIDs: [UUID], mcpServerIDs: [UUID],
+        serverID: UUID?) -> [String] {
+        var secrets = providerIDs.map {
+            KeychainStore.aiCredential(
+                account: "apikey.\($0.uuidString)") ?? ""
+        }
+        secrets.append(KeychainStore.aiCredential(
+            account: "socks5.password") ?? "")
+        secrets += mcpServerIDs.map {
+            KeychainStore.mcpToken(for: $0) ?? ""
+        }
         secrets += ForgePresetStore.allKnownSecrets()
-        // 全部已存服务器的 SSH 密码/私钥/私钥口令（不只目标机）：参数/输出里出现哪台的都不许外发
         if let data = UserDefaults.standard.data(forKey: "servers.v1"),
-           let servers = try? JSONDecoder().decode([ServerProfile].self, from: data) {
+           let servers = try? JSONDecoder().decode(
+               [ServerProfile].self, from: data) {
             for item in servers {
                 if let value = KeychainStore.password(for: item.id) { secrets.append(value) }
                 if let value = KeychainStore.privateKey(for: item.id) { secrets.append(value) }
                 if let value = KeychainStore.privateKeyPassphrase(for: item.id) { secrets.append(value) }
             }
         }
-        if let server {
-            if let value = KeychainStore.password(for: server.id) { secrets.append(value) }
-            if let value = KeychainStore.privateKey(for: server.id) { secrets.append(value) }
-            if let value = KeychainStore.privateKeyPassphrase(for: server.id) { secrets.append(value) }
+        if let serverID {
+            if let value = KeychainStore.password(for: serverID) { secrets.append(value) }
+            if let value = KeychainStore.privateKey(for: serverID) { secrets.append(value) }
+            if let value = KeychainStore.privateKeyPassphrase(for: serverID) { secrets.append(value) }
         }
         return secrets.filter { !$0.isEmpty }
+    }
+
+    /// 本轮开始后台收集凭据并缓存：发送首屏不被钥匙串/
+    /// 预设扫描阻塞，后续脱敏全部复用同一份。
+    private func prepareTurnSecrets(ai: AIStore,
+                                    server: ServerProfile?,
+                                    generation gen: Int? = nil) async {
+        let providerIDs = ai.providers.map(\.id)
+        let mcpServerIDs = ai.mcpServers.map(\.id)
+        let serverID = server?.id
+        let collected = await Task.detached(priority: .userInitiated) {
+            Self.collectKnownSecrets(
+                providerIDs: providerIDs,
+                mcpServerIDs: mcpServerIDs, serverID: serverID)
+        }.value
+        // 旧代次收集结果不覆盖新一轮缓存（互审 P1）；
+        // 新旧合并：轮中新建密钥补入，轮换掉的旧值
+        // 本轮内仍打码。
+        if let gen, gen != generation { return }
+        turnSecrets = Array(Set((turnSecrets ?? []) + collected))
     }
 
     private func retryInternal() {
@@ -310,18 +367,25 @@ final class AIChatEngine: ObservableObject {
     }
 
     /// 发送一轮：流式回复 + 工具调用循环（上限 settings.maxToolRounds）。
+    /// attachmentParseTasks 为仍在解析的占位附件任务（key=附件
+    /// id）：消息先上屏（附件卡显示解析中），runTurn 组装
+    /// 发送请求前等解析完成并写回附件，绝不把未解析占位
+    /// 当已发送内容。
     func send(text: String, attachments: [AIAttachment] = [], ai: AIStore, server: ServerProfile?, extraSystem: String? = nil,
               invokesMCPSkill: Bool = false,
               replacingFrom messageID: UUID? = nil,
-              retainedAttachments: [AIAttachment] = []) {
+              retainedAttachments: [AIAttachment] = [],
+              attachmentParseTasks: [UUID: Task<AIAttachment, Error>] = [:]) {
         // 与生成/压缩互斥：进行中不追加消息、不起第二轮（UI 本就禁用，
         // 这里是引擎层硬边界，斜杠技能等入口同样受约束）
         guard !isStreaming, !isCompacting else {
             errorMessage = L10n.c("chat.generatingSwitchNote")
+            discardRejectedParses(attachmentParseTasks, ai: ai)
             return
         }
         guard let provider = ai.activeProvider, !provider.selectedModel.isEmpty else {
             errorMessage = L10n.c("chat.noModel")
+            discardRejectedParses(attachmentParseTasks, ai: ai)
             return
         }
         var removedPaths: Set<String> = []
@@ -338,9 +402,13 @@ final class AIChatEngine: ObservableObject {
         conversation.serverName = server?.displayName
         // 工具模式成功才锁：技能调用轮 fetch 拿到可用工具后才在
         // runTurn 置位落盘；发送时不预锁，失败不锁（Plan 同样不锁）。
+        // 落盘批量后台合并写：用户消息先上屏，不被全量
+        // JSON 编码（附件全文/base64）阻塞整屏空白。
+        ai.beginDeferredSave()
         ai.recordSent(text)
         ai.markOpen(conversation.id)
         ai.upsertConversation(conversation)
+        ai.endDeferredSave()
         // 编辑重发：被截断消息的原文件若不再被新消息/待发/其它会话
         // 引用才删（编辑回填共用路径时新消息仍引用，不误删）。
         deleteStoredFiles(candidates: removedPaths, ai: ai,
@@ -354,13 +422,133 @@ final class AIChatEngine: ObservableObject {
         mcpConfirmedThisTurn = false
         lastUsageMissing = false
         runTurn(ai: ai, server: server, extraSystem: extraSystem,
-                invokesMCPSkill: invokesMCPSkill)
+                invokesMCPSkill: invokesMCPSkill,
+                attachmentParseTasks: attachmentParseTasks)
+    }
+
+    /// 等占位附件解析完成并写回消息内附件（id 不变，卡片
+    /// 原地从解析中更新为真实内容/失败明说），全部完成才
+    /// 返回组装发送请求。用户中途停止（代次变化）也照常
+    /// 写回附件内容，只是不再发送请求（调用方代次守卫）。
+    /// 消息已被截断/清屏时解析出的原文件无引用即清理。
+    /// 发送被拒（生成中/无模型）时接管解析任务：取消
+    /// 解析，解析出的原文件无引用清理，不留永久解析中
+    /// 占位无人接收（互审 P1）。
+    private func discardRejectedParses(
+        _ tasks: [UUID: Task<AIAttachment, Error>], ai: AIStore) {
+        guard !tasks.isEmpty else { return }
+        for task in tasks.values { task.cancel() }
+        Task { @MainActor in
+            for task in tasks.values {
+                if let parsed = try? await task.value {
+                    deleteStoredFiles(
+                        candidates: AIAttachmentFileStore
+                            .storedPaths(in: [parsed]),
+                        ai: ai, retainedAttachments: [])
+                }
+            }
+        }
+    }
+
+    private func resolveAttachmentParses(
+        _ tasks: [UUID: Task<AIAttachment, Error>], ai: AIStore) async {
+        guard !tasks.isEmpty else { return }
+        // 按附件在消息中的顺序逐个等，视觉总量兜底口径稳定
+        let orderedIDs = conversation.messages
+            .flatMap(\.attachments).map(\.id)
+            .filter { tasks[$0] != nil }
+        for id in orderedIDs {
+            guard let task = tasks[id] else { continue }
+            do {
+                // 停止（streamTask 取消）同步取消解析；
+                // 解析超时明说失败，不无限等待请求
+                let parsed = try await withTaskCancellationHandler {
+                    try await Self.parseWithTimeout(task)
+                } onCancel: {
+                    task.cancel()
+                }
+                applyParsedAttachment(id: id, parsed: parsed, ai: ai)
+            } catch {
+                applyFailedAttachment(
+                    id: id, reason: error.localizedDescription, ai: ai)
+            }
+        }
+    }
+
+    /// 解析超时上限（秒）：大文档/视频抽帧转写给足时间，
+    /// 超时取消解析并明说失败，请求不无限等待。
+    private static let attachmentParseTimeoutSeconds: UInt64 = 180
+
+    private static func parseWithTimeout(
+        _ task: Task<AIAttachment, Error>) async throws -> AIAttachment {
+        try await withThrowingTaskGroup(of: AIAttachment.self) { group in
+            group.addTask { try await task.value }
+            group.addTask {
+                try await Task.sleep(
+                    nanoseconds: attachmentParseTimeoutSeconds
+                        * 1_000_000_000)
+                task.cancel()
+                throw AIAttachmentContentError.parseTimedOut(
+                    Int(attachmentParseTimeoutSeconds))
+            }
+            guard let result = try await group.next() else {
+                throw CancellationError()
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private func applyParsedAttachment(id: UUID,
+                                       parsed: AIAttachment,
+                                       ai: AIStore) {
+        guard let messageIndex = conversation.messages.firstIndex(
+            where: { $0.attachments.contains { $0.id == id } }),
+              let attachmentIndex = conversation.messages[messageIndex]
+                .attachments.firstIndex(where: { $0.id == id })
+        else {
+            // 消息已不在会话里：解析出的原文件无引用，清理不残留
+            deleteStoredFiles(
+                candidates: AIAttachmentFileStore.storedPaths(in: [parsed]),
+                ai: ai, retainedAttachments: [])
+            return
+        }
+        let others = conversation.messages[messageIndex].attachments
+            .filter { $0.id != id }
+            .reduce(0) { $0 + $1.visualBase64Chars }
+        conversation.messages[messageIndex]
+            .attachments[attachmentIndex] =
+            AIAttachmentParseLogic.completed(
+                parsed, placeholderID: id,
+                otherVisualBase64Chars: others)
+        ai.beginDeferredSave()
+        ai.upsertConversation(conversation)
+        ai.endDeferredSave()
+    }
+
+    private func applyFailedAttachment(id: UUID, reason: String,
+                                       ai: AIStore) {
+        guard let messageIndex = conversation.messages.firstIndex(
+            where: { $0.attachments.contains { $0.id == id } }),
+              let attachmentIndex = conversation.messages[messageIndex]
+                .attachments.firstIndex(where: { $0.id == id })
+        else { return }
+        let placeholder = conversation.messages[messageIndex]
+            .attachments[attachmentIndex]
+        conversation.messages[messageIndex]
+            .attachments[attachmentIndex] =
+            AIAttachmentParseLogic.failed(
+                placeholder: placeholder, reason: reason)
+        ai.beginDeferredSave()
+        ai.upsertConversation(conversation)
+        ai.endDeferredSave()
     }
 
     /// 跑一轮模型请求 + 工具循环。重试也走这里：不追加用户消息，
     /// 历史（含已执行的工具结果）原样发给模型续接，不重跑命令。
     private func runTurn(ai: AIStore, server: ServerProfile?, extraSystem: String?,
-                         invokesMCPSkill: Bool = false) {
+                         invokesMCPSkill: Bool = false,
+                         attachmentParseTasks: [UUID: Task<AIAttachment, Error>] = [:]) {
         guard let provider = ai.activeProvider, !provider.selectedModel.isEmpty else {
             errorMessage = L10n.c("chat.noModel")
             canRetry = false
@@ -370,6 +558,7 @@ final class AIChatEngine: ObservableObject {
                                   invokesMCPSkill: invokesMCPSkill)
         generation += 1
         let gen = generation
+        turnSecrets = nil
         let maxRounds = ai.settings.effectiveMaxToolRounds
         isStreaming = true
         isCompacting = false
@@ -399,6 +588,14 @@ final class AIChatEngine: ObservableObject {
                     }
                 }
             }
+            // 附件解析不阻塞发送首屏（消息已上屏、附件卡显示
+            // 解析中），但发送请求必须等解析完成写回附件后
+            // 才组装；解析失败已在附件 note 明说，请求照常
+            // 发出并把失败说明带给模型，不假装内容已发送。
+            await resolveAttachmentParses(attachmentParseTasks, ai: ai)
+            guard isCurrentGeneration(gen) else { return }
+            await prepareTurnSecrets(ai: ai, server: server, generation: gen)
+            guard isCurrentGeneration(gen) else { return }
             let client = AIClient(provider: provider, apiKey: ai.apiKey(for: provider),
                                   settings: ai.settings, socks5Password: ai.socks5Password)
             // 正常聊天模式不拉 MCP：只有显式调用需 MCP 的技能、或
@@ -469,27 +666,35 @@ final class AIChatEngine: ObservableObject {
                     let toolsEnabled = AIPlanGuard.toolsEnabled(planMode: planMode, hasServer: server != nil)
                     let secrets = knownSecrets(ai: ai, server: server)
                     // 本地命令消息不进模型历史；其余全角色（含用户消息与附件文本）
-                    // 发出前脱敏，已知凭据精确打码
-                    let historyForModel = conversation.messages.dropLast()
-                        // 本地提示不进历史；正文为空的助手消息（只有思考/占位）
-                        // 也不发回模型，免得空 content 被接口拒或占上下文
-                        .filter { !$0.isLocalOnly && !($0.role == .assistant && !$0.hasVisibleContent) }
-                        .map { message -> AIMessage in
-                            var copy = message
-                            copy.content = AISecretRedactor.redacted(message.content,
-                                                                     knownSecrets: secrets)
-                            copy.attachments = message.attachments.map { att in
-                                var a = att
-                                if let text = a.textContent {
-                                    a.textContent = AISecretRedactor.redacted(text, knownSecrets: secrets)
+                    // 发出前脱敏，已知凭据精确打码。脱敏是多正则
+                    // 全历史扫描（附件全文可达 6 万字），放后台
+                    // 执行，发送首屏与流式渲染不被主线程阻塞。
+                    let historySnapshot = Array(
+                        conversation.messages.dropLast())
+                    let historyForModel = await Task.detached(
+                        priority: .userInitiated) {
+                        historySnapshot
+                            // 本地提示不进历史；正文为空的助手消息（只有思考/占位）
+                            // 也不发回模型，免得空 content 被接口拒或占上下文
+                            .filter { !$0.isLocalOnly && !($0.role == .assistant && !$0.hasVisibleContent) }
+                            .map { message -> AIMessage in
+                                var copy = message
+                                copy.content = AISecretRedactor.redacted(message.content,
+                                                                         knownSecrets: secrets)
+                                copy.attachments = message.attachments.map { att in
+                                    var a = att
+                                    if let text = a.textContent {
+                                        a.textContent = AISecretRedactor.redacted(text, knownSecrets: secrets)
+                                    }
+                                    if let note = a.note {
+                                        a.note = AISecretRedactor.redacted(note, knownSecrets: secrets)
+                                    }
+                                    return a
                                 }
-                                if let note = a.note {
-                                    a.note = AISecretRedactor.redacted(note, knownSecrets: secrets)
-                                }
-                                return a
+                                return copy
                             }
-                            return copy
-                        }
+                    }.value
+                    guard isCurrentGeneration(gen) else { return }
                     for try await event in client.streamChat(system: system,
                                                              history: historyForModel,
                                                              toolsEnabled: toolsEnabled,
@@ -654,8 +859,15 @@ final class AIChatEngine: ObservableObject {
     private func runTool(_ call: AIToolCall, ai: AIStore, server: ServerProfile?,
                          mcpTools: [AIMCPResolvedTool] = []) async -> String {
         let raw = await runToolRaw(call, ai: ai, server: server, mcpTools: mcpTools)
+        // 工具执行中可能新建服务器/密钥/预设：脱敏前
+        // 刷新凭据缓存，新密钥不漏打码（互审 P1）
+        await prepareTurnSecrets(ai: ai, server: server,
+                                 generation: generation)
         let secrets = knownSecrets(ai: ai, server: server)
-        let result = AISecretRedactor.redact(raw, knownSecrets: secrets)
+        // 工具输出脱敏是多正则全文扫描，放后台不冻主线程
+        let result = await Task.detached(priority: .userInitiated) {
+            AISecretRedactor.redact(raw, knownSecrets: secrets)
+        }.value
         // 先脱敏后截断并标注，免得凭据被切一半漏残片、也免得模型以为输出就这么多
         var text = AISecretRedactor.redactedTruncated(result.text, limit: 12_000)
         if result.count > 0 {
@@ -913,47 +1125,20 @@ final class AIChatSessionManager: ObservableObject {
 
 // MARK: - 聊天页
 
-/// 滚动跟随状态盒（引用型）：延后滚底任务执行前读实时值，
-/// 用户刚上滑查看历史时待执行的滚底不会按旧状态强拉；
-/// 且状态变化不触发整页重绘。
+/// 滚动跟随状态盒（v1.0.13 口径）：延后滚底任务执行前
+/// 读实时值，用户刚上滑查看历史时待执行的滚底不按旧
+/// 状态强拉；状态变化不触发整页重绘。
 final class AIChatScrollFollowState {
     var followBottom = true
     var userScrolling = false
-    var userPhase: AIScrollBottomLogic.UserPhase = .idle
-    /// 最近一次距底距离（滚动几何回调写入，不触发重绘），
-    /// 停稳判定与落点校验读实时值
+    var scrollToBottomTask: Task<Void, Never>?
+    /// 内容/容器高度与距底实测：附件卡异步长高、键盘
+    /// 容器缩放时判定是否仍在底部附近（最小适配）。
+    var lastContentHeight: Double = 0
+    var containerHeight: Double = 0
     var lastDistanceFromBottom: Double = 0
-    var coalescer = AIScrollCoalescer()
-    var landingRetryTask: Task<Void, Never>?
-    /// 定时钉底任务：生成中每 100ms 独立节拍把镜头钉到底部，
-    /// 不依赖 token 触发/锚底/距底读数。生成结束/切会话/视图
-    /// 消失即停。
-    var pinTask: Task<Void, Never>?
-    /// 钉底代次：stop/start 递增，旧任务醒来凭代次作废，
-    /// 不误清新任务引用（停钉后立刻新一轮生成时）。
-    var pinGeneration = 0
-    /// 上次钉底时的内容签名：签名变化一律再钉，不信距底低报。
-    var lastPinnedSignature: Int?
-    /// 本轮用户滚动是否实际位移过（拖动/惯性）：纯 tracking 按住
-    /// 未移动不算，停稳时不做跟随判定；拖动后按住再松手仍判定。
-    var userDisplacedSinceSettle = false
-    /// 停稳判定已排队待下一 runloop 执行：期间手动滚底与锚底都
-    /// 先让路，避免判定关跟随前先被补滚强拉回底部。
-    var settlePending = false
-    /// 停稳落点距底超阈值的闩锁：用户主动上滑停在远处后，
-    /// 钉底/手动滚底都不拉回，直到滑回底部恢复跟随才清。
-    /// 只由用户滚动停稳判定置位，生成中长高不置位。
-    var settledAway = false
-    /// 内容是否一屏放得下（状态盒镜像）：钉底闭包读实时值，
-    /// 不读捕获的 View 副本 @State。
-    var contentFits = true
-    /// 当前钉底任务所属会话：切会话旧任务未退时新启动不被吞。
-    var pinSessionID: UUID?
-    /// 距上次真滚的拍数：周期强制执行防收敛盲区。
-    var ticksSincePinExecute = 0
-    /// 代次标记：reset/用户重新滚动时递增，旧排队闭包（合并滚底/
-    /// 停稳判定/落点校验）凭代次作废，不污染新会话。
-    var generation = 0
+    /// 打开历史首帧定位是否已发出，防重复定位。
+    var openingScrollIssued = false
 }
 
 /// 胶囊行自然尺寸 / 可用宽度上报（单行等比缩放用）
@@ -985,8 +1170,25 @@ struct AIChatView: View {
     @State private var pendingEditMessage: AIMessage?
     @State private var pendingRetryMessageID: UUID?
     @State private var expandedProcessGroups: Set<UUID> = []
+    /// 历史长会话分页窗口：打开只渲染最近 N 条防空屏，
+    /// 点「加载更早」逐页展开；切会话重置。
+    @State private var visibleMessageLimit =
+        AIHistoryWindowLogic.initialLimit
     @State private var attachments: [AIAttachment] = []
     @State private var showHistory = false
+    /// 历史点选暂存：sheet 关闭动画完成（onDismiss）后才切会话，
+    /// 不在 dismiss 动画中途整树重建 ScrollView——旧会话画面与
+    /// 新会话懒加载首帧叠加正是转场重影与整屏空白的来源。
+    @State private var pendingHistoryPick: AIConversation?
+    /// 切入有消息的会话后首帧布局未稳期间显示加载指示，
+    /// 不让用户对着空白等懒加载测量完成。这是可见变化
+    /// （新增中央转圈胶囊），口径如实：布局/玻璃未动，
+    /// 新增打开指示。指示只由内容可见信号清除——底部
+    /// 哨兵进入可视区才清，不按固定时长猜。
+    @State private var isOpeningConversation = false
+    /// 正在打开的会话 id：哨兵出现时核对，旧会话残留
+    /// onAppear 不误清新会话指示、不误扩窗口。
+    @State private var openingConversationID: UUID?
     @State private var renameTarget: AIConversation?
     @State private var renameDraft = ""
     @State private var showSentMessages = false
@@ -1000,8 +1202,14 @@ struct AIChatView: View {
     @State private var showMemories = false
     @State private var filePicker = AIFilePickerPresenter()
     @State private var attachmentError: String?
-    /// 附件真实内容提取中数量（抽帧/转写/解析），>0 时显示处理中并禁用发送
+    /// 照片/视频处理中数量（抽帧/转写），>0 时显示处理中并禁用发送。
+    /// 文件/文档解析不走这里：占位附件立即上屏、解析后台进行、
+    /// 发送不被解析阻塞（见 startFileAttachmentParse）。
     @State private var attachmentProcessingCount = 0
+    /// 待发区占位附件的解析任务（key=附件 id）：解析完成
+    /// 原地更新待发附件；发送时转移给引擎等解析写回消息。
+    @State private var attachmentParseTasks:
+        [UUID: Task<AIAttachment, Error>] = [:]
     @State private var previewAttachment: AIAttachment?
     @State private var showPhotoPicker = false
     @State private var showVideoPicker = false
@@ -1011,26 +1219,12 @@ struct AIChatView: View {
     @State private var videoItem: PhotosPickerItem?
     @State private var selectedServerID: UUID?
     /// 自动滚动跟随状态：流式时跟到底；手动上滑后停，滑回底部/点浮钮
-    /// 恢复。只由用户真实上滑改变，见 AIScrollBottomLogic.followBottom
+    /// 恢复。只由用户滚动阶段（拖动/惯性）改变，
+    /// 见 AIScrollBottomLogic.followBottom
     @State private var scrollFollow = AIChatScrollFollowState()
-    /// 跟随开关的视图镜像：sizeChanges 锚底修饰符需要 @State 驱动，
-    /// 只在开关真正翻转时写，避免逐帧重绘。一律经 setFollowBottom 同步。
-    @State private var followBottomEnabled = true
-    /// settledAway 闩锁的视图镜像：状态盒属性变化不触发重绘，
-    /// 锚底修饰符读镜像保证条件新鲜，不靠陈旧值继续锚底。
-    /// 一律经 setSettledAway 同步。
-    @State private var settledAwayEnabled = false
-    /// 系统级底部锚定绑定：生成中跟随开时绑定底部哨兵 id +
-    /// anchor .bottom，内容长高（含突发大块）由系统维持贴底。
-    /// 用户手动上滑时系统把绑定更新到可见消息，借此判定停
-    /// 跟随并解绑；滑回/浮钮/新消息重绑。
-    @State private var scrolledID: UUID?
+    /// 底部哨兵 id：滚底落点兼打开历史内容可见信号。
     private static let bottomSentinelID =
         UUID(uuidString: "B0770B07-7B07-7B07-7B07-B0770B0770B0")!
-    /// 用户实际位移滚动中（拖动/惯性/停稳判定待执行）的视图镜像：
-    /// 锚底修饰符读它决定是否让路。tracking 按住未移动不在内，
-    /// 按住阅读/长按菜单时锚定保持。只在翻转时写。
-    @State private var userScrollDisplacing = false
     /// 是否在底部（只由滚动位置决定，带滞回防闪烁）
     @State private var isNearBottom = true
     /// 内容一屏放得下（空会话欢迎区/少量提示）：禁滚顶锚定，
@@ -1050,6 +1244,103 @@ struct AIChatView: View {
 
     private var engine: AIChatEngine { sessions.current }
 
+    /// 切会话/新聊天/回首页的整树重建不带动画：身份变化若被
+    /// 外层隐式动画补间，旧画面会与新画面交叉淡入成重影。
+    private func withoutAnimation(_ action: () -> Void) {
+        var transaction = Transaction()
+        transaction.animation = nil
+        transaction.disablesAnimations = true
+        withTransaction(transaction, action)
+    }
+
+    /// 生成中内容签名：消息条数 + 最近一条助手消息思考/正文
+    /// 的 utf8 字节数（utf8.count 为 O(1)，不逐帧扫长文本；
+    /// 旧 String.count 逐 grapheme 扫描，长思考每帧全扫）。
+    /// 折叠思考卡高度不变、总高不增时高度通道不触发，靠
+    /// 签名变化补贴底；末条变工具结果时仍盯最近助手消息，
+    /// 口径不跳变。
+    private struct StreamingSignature: Equatable {
+        var messageCount = 0
+        var utf8Length = 0
+        var attachmentActivity = 0
+    }
+
+    /// 强制锁底活跃期：思考/工具/正文生成、压缩、
+    /// 照片视频处理、待发文件解析。发送后附件解析在
+    /// isStreaming 内等待，五场景（文本/图片/照片/
+    /// 视频/文件）全覆盖。
+    private var isForceLockActive: Bool {
+        engine.isStreaming || engine.isCompacting
+            || attachmentProcessingCount > 0
+            || attachments.contains { $0.parseState == .parsing }
+    }
+
+    private var streamingContentSignature: StreamingSignature {
+        guard isForceLockActive
+        else { return StreamingSignature() }
+        let messages = engine.conversation.messages
+        // 只回扫最近几条找助手消息（工具轮次末条是 tool），
+        // 不全表扫描
+        let assistant = messages.suffix(8).last { $0.role == .assistant }
+        return StreamingSignature(
+            messageCount: messages.count,
+            utf8Length: (assistant?.reasoning?.utf8.count ?? 0)
+                + (assistant?.content.utf8.count ?? 0),
+            attachmentActivity: attachmentProcessingCount
+                + attachments.filter { $0.parseState == .parsing }.count)
+    }
+
+    /// 打开历史会话内容已可见（哨兵进可视区）：
+    /// 清加载指示，后台预解析
+    /// 待扩窗口几条 Markdown 再无动画扩到 initialLimit
+    /// 并贴底。用户已手动停看则只清指示不扩窗不贴底，
+    /// 阅读位不动；滑回底部恢复跟随后由几何回调扩窗。
+    private func openingContentDisplayed(_ proxy: ScrollViewProxy) {
+        guard isOpeningConversation,
+              openingConversationID == sessions.currentID
+        else { return }
+        isOpeningConversation = false
+        openingConversationID = nil
+        guard visibleMessageLimit
+                < AIHistoryWindowLogic.initialLimit,
+              scrollFollow.followBottom
+        else { return }
+        let openingID = sessions.currentID
+        let messages = engine.conversation.messages
+        let expandStart = AIHistoryWindowLogic.startIndex(
+            total: messages.count,
+            limit: AIHistoryWindowLogic.initialLimit)
+        let firstFrameStart = AIHistoryWindowLogic.startIndex(
+            total: messages.count,
+            limit: AIHistoryWindowLogic.openingFirstFrameLimit)
+        let toPrewarm = messages[expandStart..<firstFrameStart]
+            .filter { $0.role == .assistant }
+            .map(\.content)
+        Task.detached(priority: .userInitiated) {
+            for text in toPrewarm {
+                _ = AIMarkdownParser.parse(text)
+            }
+            await MainActor.run { [self] in
+                guard sessions.currentID == openingID,
+                      visibleMessageLimit
+                        < AIHistoryWindowLogic.initialLimit,
+                      scrollFollow.followBottom,
+                      !scrollFollow.userScrolling
+                else { return }
+                withoutAnimation {
+                    visibleMessageLimit =
+                        AIHistoryWindowLogic.initialLimit
+                }
+                DispatchQueue.main.async { [self] in
+                    guard sessions.currentID == openingID,
+                          scrollFollow.followBottom
+                    else { return }
+                    scrollToBottomDeferred(proxy, force: true)
+                }
+            }
+        }
+    }
+
     /// 部署页「问 AI」推入时为 true：仍在服务器标签内，须通知
     /// 根视图缩起标签栏并给输入栏留长条高度，否则完整标签栏
     /// 盖住输入栏胶囊。AI 标签内实例为 false（切页逻辑已处理）。
@@ -1068,257 +1359,62 @@ struct AIChatView: View {
         serverStore.servers.first { $0.id == selectedServerID }
     }
 
-    /// 流式内容变化签名：正文/思考/工具命令增长都触发跟随滚动
-    private var streamSignature: Int {
-        let last = engine.conversation.messages.last
-        return (last?.content.count ?? 0) + (last?.reasoning?.count ?? 0)
-            + (last?.toolCommand?.count ?? 0)
-            + engine.conversation.messages.count * 1_000_000
-    }
-
-    /// 切新聊天/回首页/清屏/切历史会话时重置滚动与贴底状态，
-    /// 并重建 ScrollView 清掉残留偏移；历史会话重建后由
-    /// onAppear/defaultScrollAnchor 定位到底部，空会话定位顶部。
+    /// 切会话/新聊天/清屏：重置滚动与贴底状态并重建
+    /// ScrollView 清残留偏移（v1.0.13 口径）。
     private func resetScrollState() {
-        stopPinTimer()
-        scrollFollow.generation += 1
-        scrollFollow.landingRetryTask?.cancel()
-        scrollFollow.landingRetryTask = nil
-        scrollFollow.coalescer.reset()
-        scrollFollow.userPhase = .idle
-        scrollFollow.userDisplacedSinceSettle = false
-        scrollFollow.settlePending = false
-        setSettledAway(false)
-        scrollFollow.lastDistanceFromBottom = 0
-        scrolledID = nil
-        setFollowBottom(true)
-        if userScrollDisplacing { userScrollDisplacing = false }
+        scrollFollow.scrollToBottomTask?.cancel()
+        scrollFollow.scrollToBottomTask = nil
+        scrollFollow.followBottom = true
         scrollFollow.userScrolling = false
-        // 切入正在生成会话补绑底部哨兵：reset 只置 nil 时
-        // 常驻视图不重现、生成标志无变化、token 不改消息数，
-        // 无人 bind 只剩 sizeChanges 单通道。
-        if AIScrollBottomLogic.shouldBindAfterReset(
-            isGenerating: engine.isStreaming || engine.isCompacting,
-            followBottom: scrollFollow.followBottom,
-            settledAway: scrollFollow.settledAway,
-            userScrolling: scrollFollow.userScrolling) {
-            bindBottomAnchor()
-        }
+        scrollFollow.lastContentHeight = 0
+        scrollFollow.lastDistanceFromBottom = 0
+        scrollFollow.openingScrollIssued = false
+        scrollContentFits = engine.conversation.messages.isEmpty
         scrollIdleTask?.cancel()
         isScrollActive = false
         isNearBottom = true
-        scrollContentFits = engine.conversation.messages.isEmpty
-        scrollFollow.contentFits = scrollContentFits
         scrollResetToken += 1
     }
 
-    /// 同步跟随开关到状态盒与视图镜像（锚底修饰符读镜像），
-    /// 只在真正翻转时写 @State。
-    /// 通用跟随开关同步：不清 settledAway 闩锁。闩锁只在滑回
-    /// 距底 30 内、点回到底部浮钮、发新消息三处显式清
-    /// （见 resumeFollowBottom 与几何回调），否则停稳刚置闩锁
-    /// 紧接 setFollowBottom 就会把闩锁清掉、下一拍拉回。
-    private func setFollowBottom(_ value: Bool) {
-        if scrollFollow.followBottom != value {
-            scrollFollow.followBottom = value
-        }
-        if followBottomEnabled != value {
-            followBottomEnabled = value
-        }
-        // 跟随关即解绑系统锚定，否则绑定仍指底部哨兵，内容
-        // 长高时系统仍会把镜头拉回底部、与手动上滑打架。
-        if !value, scrolledID == Self.bottomSentinelID {
-            scrolledID = nil
-        }
-    }
-
-    /// 同步 settledAway 闩锁到状态盒与视图镜像；置位立即
-    /// 解绑系统锚定，不等修饰符条件刷新。
-    private func setSettledAway(_ value: Bool) {
-        if scrollFollow.settledAway != value {
-            scrollFollow.settledAway = value
-        }
-        if settledAwayEnabled != value {
-            settledAwayEnabled = value
-        }
-        if value, scrolledID == Self.bottomSentinelID {
-            scrolledID = nil
-        }
-    }
-
-    /// 重绑系统底部锚定（滑回底部/浮钮/新消息/生成开始/
-    /// 进会话定位时调用）；跟随关、闩锁、或用户手动滚动中
-    /// 不绑，重绑不抢手动滚动位置，停稳后再绑。
-    private func bindBottomAnchor() {
-        guard AIScrollBottomLogic.shouldBindBottomAnchor(
-            followBottom: scrollFollow.followBottom,
-            settledAway: scrollFollow.settledAway,
-            userScrolling: scrollFollow.userScrolling,
-            userDisplacing: userScrollDisplacing)
-        else { return }
-        if scrolledID != Self.bottomSentinelID {
-            scrolledID = Self.bottomSentinelID
-        }
-    }
-
-    /// 显式恢复跟随并清 settledAway 闩锁：只用于点回到底部
-    /// 浮钮与发新消息（submit/快捷提问/重试）。滑回底部清闩锁
-    /// 走几何回调的 shouldClearSettledAwayOnScroll。
+    /// 发新消息/点浮钮/重试：显式恢复跟随（发送贴底）。
     private func resumeFollowBottom() {
-        setSettledAway(false)
-        setFollowBottom(true)
-        bindBottomAnchor()
+        scrollFollow.followBottom = true
     }
 
-    /// 生成中连续锁底的主路径是系统 sizeChanges 锚底（见 ScrollView
-    /// 修饰符），这里是补充通道：内容长高/签名变化后下一 runloop
-    /// 无动画滚底，镜头随输出走。请求经合并器做 runloop 合并+尾随
-    /// （不是时间节流），不被高频 token 取消饿死；执行时先查最新
-    /// 距底，已贴底就跳过，不与锚底双通道逐 token 抢目标抖动，
-    /// 镜头确实落后才补滚。force 用于离散事件（新消息/生成开始
-    /// 结束/报错），距底读数未更新时也不误跳过。执行前复查跟随
-    /// 状态，用户已上滑查看历史时不强拉。滚底不带动画，动画
-    /// 追赶会被输出甩开。
-    private func scrollToBottomImmediate(_ proxy: ScrollViewProxy,
-                                         force: Bool = false) {
-        guard !scrollContentFits else { return }
-        guard !scrollFollow.settlePending,
-              !scrollFollow.userDisplacedSinceSettle,
-              !scrollFollow.settledAway else { return }
-        // 生成中单通道：钉底运行期间签名/高度滚底让路，不三通道叠加
-        guard !AIScrollBottomLogic.shouldYieldToPin(
-            isGenerating: engine.isStreaming || engine.isCompacting,
-            pinRunning: scrollFollow.pinTask != nil,
-            force: force) else { return }
+    /// 延后一帧再滚底：流式/附件高度还没测完时立即
+    /// scrollTo 落点偏短；等布局落定后滚才准，高频
+    /// 触发合并为最后一次。锁底态生成中不查近底、
+    /// 一屏放得下也滚哨兵；手动上滑离底停看后，
+    /// 生成内容/最后输出/输入法容器缩放都不强拉，
+    /// 滑回底部/浮钮/再发恢复 followBottom 才再锁。
+    /// force 只绕过一屏放得下守卫（打开定位/扩窗/
+    /// 运行结束收尾），不绕过停看与手指暂停。
+    private func scrollToBottomDeferred(_ proxy: ScrollViewProxy,
+                                        force: Bool = false) {
+        // 空会话欢迎文字永远在顶部：任何贴底通道
+        // （容器缩放/待发附件/签名）都不拉走欢迎区
+        guard !engine.conversation.messages.isEmpty else { return }
+        let forced = force || isForceLockActive
+        guard forced || !scrollContentFits else { return }
         guard AIScrollBottomLogic.shouldAutoScroll(
             followBottom: scrollFollow.followBottom,
-            userScrolling: scrollFollow.userScrolling) else { return }
-        guard scrollFollow.coalescer.request(force: force) else { return }
-        let generation = scrollFollow.generation
-        DispatchQueue.main.async { [self] in
-            let trailing = scrollFollow.coalescer.consume()
-            // reset 后旧排队闭包作废，不滚新会话
-            guard generation == scrollFollow.generation else { return }
-            if !scrollFollow.settlePending,
-               AIScrollBottomLogic.shouldManualScrollToBottom(
-                   followBottom: scrollFollow.followBottom,
-                   userScrolling: scrollFollow.userScrolling,
-                   distanceFromBottom: scrollFollow.lastDistanceFromBottom,
-                   force: force) {
-                proxy.scrollTo(Self.bottomSentinelID, anchor: .bottom)
-            }
-            if trailing.needsTrailing {
-                scrollToBottomImmediate(proxy, force: trailing.force)
-            }
-        }
-    }
-
-    /// 定时钉底（主跟随通道）：生成中每 100ms 一拍，无动画滚到
-    /// 底部锚点。真机证明 sizeChanges 锚底+签名触发手动滚底仍
-    /// 跟不上——两者都依赖距底读数与 LazyVStack 估算高度，落点
-    /// 偏短后没有持续纠正。定时节拍独立于 token 到达，不被
-    /// 高频 delta 重置/取消；每拍复查跟随意图，手动上滑关
-    /// 跟随或手指滚动中立即停钉，滑回底部恢复后自动续钉。
-    /// 程序滚动只触发 animating/idle 阶段，不关跟随。锚底保留
-    /// 为辅助（同目标无动画，不打架），钉底负责强保证。
-    private func startPinTimer(_ proxy: ScrollViewProxy) {
-        // 旧任务一律取消替换（代次递增作废旧任务）：同会话旧
-        // 任务可能正因生成结束退出但引用未清，此时跳过会把新
-        // 一轮启动吞掉、全程无钉；重复启动只是换新任务，无害。
-        scrollFollow.pinTask?.cancel()
+            userScrolling: scrollFollow.userScrolling,
+            isGenerating: forced) else { return }
+        scrollFollow.scrollToBottomTask?.cancel()
         let state = scrollFollow
-        let generation = state.generation
-        state.pinGeneration += 1
-        let pinGeneration = state.pinGeneration
-        let sessionID = sessions.currentID
-        state.pinSessionID = sessionID
-        state.ticksSincePinExecute = 0
-        state.pinTask = Task { @MainActor in
-            while !Task.isCancelled {
-                try? await Task.sleep(
-                    nanoseconds: AIScrollBottomLogic.pinIntervalMs * 1_000_000)
-                guard !Task.isCancelled,
-                      generation == state.generation,
-                      pinGeneration == state.pinGeneration,
-                      sessionID == sessions.currentID else { break }
-                let generating = engine.isStreaming || engine.isCompacting
-                guard generating else { break }
-                // userScrolling 卡真自愈：阶段已 idle 却仍标志滚动中
-                if AIScrollBottomLogic.shouldHealUserScrolling(
-                    userScrolling: state.userScrolling, phase: state.userPhase),
-                   !state.userDisplacedSinceSettle, !state.settlePending {
-                    state.userScrolling = false
-                }
-                state.ticksSincePinExecute += 1
-                guard AIScrollBottomLogic.shouldPinToBottom(
-                    isGenerating: generating,
+        let liveEngine = engine
+        let sentinelID = Self.bottomSentinelID
+        state.scrollToBottomTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard !Task.isCancelled,
+                  AIScrollBottomLogic.shouldAutoScroll(
                     followBottom: state.followBottom,
                     userScrolling: state.userScrolling,
-                    contentFits: state.contentFits,
-                    settlePending: state.settlePending,
-                    settleAwaiting: state.userDisplacedSinceSettle,
-                    settledAway: state.settledAway) else { continue }
-                let signature = streamSignature
-                // 系统锚定为主通道：定时器在镜头真落后超 90
-                // 时兜底补滚；落后 8-90 且有新输出（签名变化）
-                // 也补滚，不留盲区；已贴底不抢目标。未执行时
-                // 不更新签名记录，签名变化需求保留到真补滚。
-                guard AIScrollBottomLogic.shouldExecutePinFallback(
-                    distanceFromBottom: state.lastDistanceFromBottom,
-                    signatureChanged: signature
-                        != state.lastPinnedSignature)
-                else { continue }
-                proxy.scrollTo(Self.bottomSentinelID, anchor: .bottom)
-                state.lastPinnedSignature = signature
-                state.ticksSincePinExecute = 0
-            }
-            if pinGeneration == state.pinGeneration {
-                state.pinTask = nil
-                state.pinSessionID = nil
-            }
-        }
-    }
-
-    private func stopPinTimer() {
-        scrollFollow.pinGeneration += 1
-        scrollFollow.pinTask?.cancel()
-        scrollFollow.pinTask = nil
-        scrollFollow.pinSessionID = nil
-        scrollFollow.lastPinnedSignature = nil
-    }
-
-    /// 落点校验兜底：懒加载对超长 Markdown 卡高度估算不准，
-    /// scrollTo 可能落点偏短。流式结束/停稳后约 120ms、350ms
-    /// 各复查一次实际距底，跟随仍开且用户未滚动、还没真落底
-    /// 才再滚，确保最终贴底而不是停在半空。首查不通过（已贴底
-    /// 但高度未测准/用户正滚动）不提前放弃，只要跟随仍开就
-    /// 继续第二次复查；跟随被关（用户上滑看历史）才放弃。
-    private func scheduleLandingRetry(_ proxy: ScrollViewProxy) {
-        scrollFollow.landingRetryTask?.cancel()
-        let state = scrollFollow
-        let generation = state.generation
-        state.landingRetryTask = Task { @MainActor in
-            let delaysMs = AIScrollBottomLogic.landingCheckDelaysMs
-            for (index, delayMs) in delaysMs.enumerated() {
-                try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-                guard !Task.isCancelled,
-                      generation == state.generation else { return }
-                let forceLanding = AIScrollBottomLogic
-                    .shouldForceLanding(checkIndex: index)
-                    && state.followBottom && !state.userScrolling
-                    && !state.settledAway
-                    && !state.userDisplacedSinceSettle
-                if forceLanding || AIScrollBottomLogic.shouldRetryLanding(
-                    followBottom: state.followBottom,
-                    userScrolling: state.userScrolling,
-                    distanceFromBottom: state.lastDistanceFromBottom) {
-                    proxy.scrollTo(Self.bottomSentinelID, anchor: .bottom)
-                }
-                guard AIScrollBottomLogic.shouldContinueLandingChecks(
-                    followBottom: state.followBottom,
-                    isLastCheck: index == delaysMs.count - 1)
-                else { return }
-            }
+                    isGenerating: forced
+                        || liveEngine.isStreaming
+                        || liveEngine.isCompacting)
+            else { return }
+            proxy.scrollTo(sentinelID, anchor: .bottom)
         }
     }
 
@@ -1331,8 +1427,46 @@ struct AIChatView: View {
                         if engine.conversation.messages.isEmpty {
                             emptyState.id("chat-top")
                         }
-                        let processGroups = processGroupByMessageID
-                        ForEach(engine.conversation.messages) { message in
+                        let allMessages = engine.conversation.messages
+                        let windowStart = AIHistoryWindowLogic.startIndex(
+                            total: allMessages.count,
+                            limit: visibleMessageLimit)
+                        // 过程分组只算窗口所在段起的消息，
+                        // 不每帧全量扫描全部历史
+                        let segmentStart = AIProcessGroupLogic
+                            .segmentStartIndex(messages: allMessages,
+                                               windowStart: windowStart)
+                        let processGroups = AIProcessGroupLogic.groups(
+                            messages: allMessages[segmentStart...],
+                            isGenerating: engine.isStreaming
+                                || engine.isCompacting)
+                        if windowStart > 0 {
+                            Button {
+                                // 展开前记录首条可见消息，展开后
+                                // 滚回锚定它，阅读位不因前置
+                                // 内容插入丢失跳位
+                                let anchorID =
+                                    allMessages[windowStart].id
+                                visibleMessageLimit =
+                                    AIHistoryWindowLogic.expandedLimit(
+                                        current: visibleMessageLimit,
+                                        total: allMessages.count)
+                                DispatchQueue.main.async {
+                                    proxy.scrollTo(anchorID,
+                                                   anchor: .top)
+                                }
+                            } label: {
+                                Label(
+                                    L10n.tf("chat.loadEarlier", language,
+                                            String(windowStart)),
+                                    systemImage: "arrow.up.circle")
+                                    .font(.caption)
+                                    .frame(maxWidth: .infinity,
+                                           minHeight: 36)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                        ForEach(Array(allMessages.dropFirst(windowStart))) { message in
                             messageRow(message, processGroups: processGroups)
                                 .id(message.id)
                         }
@@ -1345,7 +1479,7 @@ struct AIChatView: View {
                                     .font(.footnote).foregroundStyle(GlassTheme.readableSecondary)
                                 Spacer()
                             }
-                        }
+                                                    }
                         if let error = engine.errorMessage {
                             GlassCard {
                                 VStack(alignment: .leading, spacing: 8) {
@@ -1369,6 +1503,11 @@ struct AIChatView: View {
                         }
                         Color.clear.frame(height: 1)
                             .id(Self.bottomSentinelID)
+                            .onAppear {
+                                // 内容可见信号：底部哨兵进入
+                                // 可视区，打开指示据此清除
+                                openingContentDisplayed(proxy)
+                            }
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, GlassTheme.pagePadding)
@@ -1378,63 +1517,47 @@ struct AIChatView: View {
                 // 只在松手时按纯逻辑判定（起点<28、横移>80、横向占优）。
                 // 只挂消息滚动区，输入框里拖光标不会误触发清输入
                 .id("\(sessions.currentID)-\(scrollResetToken)")
-                // 初始定位与短内容对齐保持顶锚（欢迎区/进会话定位不变）；
-                // 生成中内容长高时跟随开则系统锚底连续锁底，镜头随
-                // 输出往下走；跟随关（手动上滑看历史）/非生成时不锚底，
-                // 避免强拉或推走阅读位置。
+                // 初始锚只认空/非空（不认上一会话 fits
+                // 残留）：新聊天欢迎文字顶锚永远在顶部
+                // 不回落，历史切回任意对话底锚锁底呈现
+                // 最近内容。alignment 同口径恒定，空顶
+                // 非空底，不随 fits 测量翻转跳动；短历史
+                // 一屏内也贴底呈现。
                 .defaultScrollAnchor(
                     AIScrollBottomLogic.shouldUseTopInitialAnchor(
-                        contentFits: scrollContentFits)
+                        isEmpty: engine.conversation.messages.isEmpty)
                         ? .top : .bottom,
                     for: .initialOffset)
-                // 短内容对齐顶锚：短会话/欢迎区不被推到底部
-                // 留白，布局与原来一致；超一屏不设 alignment
-                // 锚，避免与 sizeChanges 底锚冲突。
                 .defaultScrollAnchor(
-                    AIScrollBottomLogic.shouldUseTopInitialAnchor(
-                        contentFits: scrollContentFits)
-                        ? .top : nil,
+                    engine.conversation.messages.isEmpty
+                        ? .top : .bottom,
                     for: .alignment)
-                // 系统级底部锚定（主跟随机制，第三轮）：生成中跟随
-                // 开时 sizeChanges 锚底 + scrollPosition 绑定底部
-                // 哨兵，内容长高由系统维持贴底，突发一帧长高超
-                // 一屏也不靠 scrollTo 落点。第一轮锚底失败与此
-                // 不同：当时 alignment 顶锚与 sizeChanges 底锚
-                // 冲突；这次 alignment 顶锚只在短内容时设，
-                // 超一屏为 nil 不冲突。锚底随生成+跟随+闩锁+
-                // 未真实位移开关，手动上滑解绑逃逸。
-                // 定时钉底降级为兜底补滚，不抢目标。用户真实
-                // 位移中锚底禁用：快速输出时上滑一次即可逃逸，
-                // 不被锚定钉死。闩锁读视图镜像保证新鲜。
-                .defaultScrollAnchor(
-                    AIScrollBottomLogic.shouldAnchorBottom(
-                        isGenerating: engine.isStreaming
-                            || engine.isCompacting,
-                        followBottom: followBottomEnabled,
-                        settledAway: settledAwayEnabled,
-                        userDisplacing: userScrollDisplacing)
-                        ? .bottom : nil,
-                    for: .sizeChanges)
-                .scrollPosition(id: $scrolledID, anchor: .bottom)
-                .onChange(of: scrolledID) { _, newID in
-                    // 用户拖动/惯性把绑定带离底部哨兵 = 手动上滑
-                    // 看历史，关跟随（setFollowBottom 内解绑）；
-                    // 程序滚动/长高引起的绑定变化不关。
-                    if AIScrollBottomLogic
-                        .shouldUnfollowOnScrollPositionChange(
-                            newIsBottomSentinel:
-                                newID == Self.bottomSentinelID,
-                            phase: scrollFollow.userPhase,
-                            distanceFromBottom:
-                                scrollFollow.lastDistanceFromBottom) {
-                        setFollowBottom(false)
-                    }
-                }
                 .onScrollGeometryChange(for: Bool.self) { geo in
                     geo.contentSize.height <= geo.containerSize.height + 1
                 } action: { _, fits in
-                    scrollFollow.contentFits = fits
+                    let wasFits = scrollContentFits
                     if fits != scrollContentFits { scrollContentFits = fits }
+                    // 内容刚超出一屏（附件卡+思考把短会话
+                    // 顶过一屏，或生成结束/报错卡/解析完成
+                    // 才超一屏时补一次贴底，停看态不拉回。
+                    if wasFits, !fits {
+                        scrollToBottomDeferred(proxy)
+                    }
+                }
+                .onScrollGeometryChange(for: Double.self) { geo in
+                    Double(geo.containerSize.height)
+                } action: { _, containerHeight in
+                    let changed = abs(containerHeight
+                        - scrollFollow.containerHeight) > 1
+                    scrollFollow.containerHeight = containerHeight
+                    // 容器缩放（输入法打开/缩掉、候选栏
+                    // 变化、待发附件区出现/发送后清空、
+                    // 多行输入收起）改变可视高：锁底态
+                    // 重贴底不受输入法影响，停看态执行器
+                    // 挡下不拉回；打开历史定位期不抢。
+                    if changed, !isOpeningConversation {
+                        scrollToBottomDeferred(proxy)
+                    }
                 }
                 .offset(x: swipeHomeOffset)
                 .opacity(1 - min(Double(swipeHomeOffset) / 600, 0.35))
@@ -1459,8 +1582,10 @@ struct AIChatView: View {
                                     swipeHomeOffset = 440
                                 }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.23) {
-                                    goHome()
-                                    swipeHomeOffset = 0
+                                    withoutAnimation {
+                                        swipeHomeOffset = 0
+                                        goHome()
+                                    }
                                 }
                             } else if swipeHomeOffset != 0 {
                                 // 未过阈值：弹簧回弹
@@ -1473,154 +1598,118 @@ struct AIChatView: View {
                     Double(geo.contentSize.height - geo.contentOffset.y
                         - geo.containerSize.height)
                 } action: { _, distance in
-                    // 只在状态真正变化时写 @State：逐帧写会让整页每帧重绘
-                    //（Markdown 重解析+全部 UITextView 重测），是拖影主因
                     scrollFollow.lastDistanceFromBottom = distance
-                    // 滑回距底 30 内显式清闩锁恢复钉底；生成长高/
-                    // 程序滚动（idle/tracking）不清，闩锁不被误清
-                    if AIScrollBottomLogic.shouldClearSettledAwayOnScroll(
-                        distanceFromBottom: distance,
-                        phase: scrollFollow.userPhase) {
-                        setSettledAway(false)
-                        bindBottomAnchor()
-                    }
+                    // 只在状态真正变化时写 @State，逐帧写会整页重绘
                     let near = AIScrollBottomLogic.isNearBottom(
                         distanceFromBottom: distance, wasNearBottom: isNearBottom)
                     if near != isNearBottom { isNearBottom = near }
-                    // 只认用户真实上滑：拖动中离底关跟随、滑回恢复；
-                    // 惯性/流式长高/程序滚动不关跟随（见纯逻辑）
-                    setFollowBottom(AIScrollBottomLogic.followBottom(
+                    // v1.0.13 口径：只有用户本人滚动（拖动/惯性）
+                    // 才改变跟随——上滑离底停跟随，滑回底部恢复；
+                    // 程序滚动、内容长高、键盘容器缩放不算上滑。
+                    scrollFollow.followBottom = AIScrollBottomLogic.followBottom(
                         current: scrollFollow.followBottom,
                         distanceFromBottom: distance,
-                        phase: scrollFollow.userPhase))
-                    // 逃逸保证：用户真实位移距底超阈值即关跟随
-                    // 解绑（惯性阶段 followBottom 保持现值不关，
-                    // 快速输出时靠这里一次上滑逃出锚定）；
-                    // 滑回阈值内上面 followBottom 恢复跟随。
-                    if AIScrollBottomLogic.shouldEscapeFollow(
-                        distanceFromBottom: distance,
-                        phase: scrollFollow.userPhase,
-                        userDisplaced:
-                            scrollFollow.userDisplacedSinceSettle) {
-                        setFollowBottom(false)
+                        userScrolling: scrollFollow.userScrolling)
+                    // 强制锁底兜底：锁底态生成中内容长高/
+                    // 容器缩放把镜头甩离底部（距底超阈值）
+                    // 且手指不在屏上，立即补滚哨兵；手动
+                    // 上滑停看态不强拉
+                    if AIScrollBottomLogic.shouldForceLockBottom(
+                        isFollowing: scrollFollow.followBottom,
+                        isGenerating: isForceLockActive,
+                        userScrolling: scrollFollow.userScrolling),
+                       distance > AIScrollBottomLogic.hideThreshold {
+                        scrollToBottomDeferred(proxy)
                     }
                 }
-                // 内容高度变化（流式长高、卡片展开/折叠、懒加载实测高度
-                // 修正估算高度）后补滚底：这是签名触发滚偏短后的纠正通道，
-                // 高度落定才滚，思考/工具/正文任一长高都保持贴底
                 .onScrollGeometryChange(for: Double.self) { geo in
                     Double(geo.contentSize.height)
-                } action: { oldHeight, newHeight in
-                    // 只在生成中补滚底，且以跟随意图为准不以当前位置
-                    // 为准：大块内容一次长高就把距底拉过阈值，按
-                    // isNearBottom 判定会把补滚通道关掉、镜头停在半空。
-                    // 非生成时不补滚：进历史会话懒加载实测高度变化
-                    // 也会触发这里，补滚会把用户上滑强拉回底部。
+                } action: { _, newHeight in
+                    let oldHeight = scrollFollow.lastContentHeight
+                    scrollFollow.lastContentHeight = newHeight
+                    // 打开历史首帧高度一上报就定位底部哨兵，
+                    // 无需手滑动；哨兵出现清打开指示。
+                    if isOpeningConversation,
+                       openingConversationID == sessions.currentID,
+                       newHeight > 0,
+                       !scrollFollow.openingScrollIssued {
+                        scrollFollow.openingScrollIssued = true
+                        scrollToBottomDeferred(proxy, force: true)
+                        return
+                    }
+                    // 高度变化补滚底（v1.0.13 近底补滚 +
+                    // 附件最小适配）：生成中长高贴底；非
+                    // 生成时贴底附近的附件卡异步长高/折叠
+                    // （文件解析完成、图片解码、视频比例）
+                    // 也贴底。停看/加载更早不抢。
                     if newHeight != oldHeight,
-                       engine.isStreaming || engine.isCompacting,
-                       AIScrollBottomLogic.shouldAutoScroll(
-                           followBottom: scrollFollow.followBottom,
-                           userScrolling: scrollFollow.userScrolling) {
-                        scrollToBottomImmediate(proxy)
+                       AIScrollBottomLogic
+                        .shouldFollowHeightChange(
+                            isFollowing: scrollFollow.followBottom,
+                            isGenerating: isForceLockActive,
+                            distanceFromBottom: scrollFollow
+                                .lastDistanceFromBottom,
+                            heightDelta: newHeight - oldHeight) {
+                        scrollToBottomDeferred(proxy)
                     }
                 }
                 .onScrollPhaseChange { _, phase in
-                    // 只认用户手势滚动，程序自动跟随滚动（animating）不算。
-                    // 跟随关闭只认拖动中离底或停稳后距底超 30，惯性阶段
-                    // 不关、tracking 按住未移动不关跟随也不关锚定
-                    // （见 AIScrollBottomLogic.followBottom）。
-                    switch phase {
-                    case .tracking:
-                        // 手指按住未移动（长按菜单/按住阅读）：锚定保持、
-                        // 跟随不变，松手无跳位；手动滚底通道先让路，
-                        // 不在手指下跳。纯 tracking 不置位移标记，
-                        // 停稳时不做跟随判定。若停稳判定待执行时按住，
-                        // 先作废判定并恢复位移标记，松手停稳再判定，
-                        // 判定前锚底仍让路不抢拉。
-                        if scrollFollow.settlePending {
-                            scrollFollow.settlePending = false
-                            scrollFollow.generation += 1
-                            scrollFollow.userDisplacedSinceSettle = true
-                        }
-                        scrollFollow.userPhase = .tracking
-                        scrollFollow.userScrolling = true
-                        scrollIdleTask?.cancel()
-                        if !isScrollActive { isScrollActive = true }
-                    case .interacting, .decelerating:
-                        // 用户重新滚动：作废待执行的停稳判定
-                        if scrollFollow.settlePending {
-                            scrollFollow.settlePending = false
-                            scrollFollow.generation += 1
-                        }
-                        scrollFollow.userPhase = phase == .decelerating
-                            ? .decelerating : .interacting
-                        scrollFollow.userDisplacedSinceSettle = true
-                        scrollFollow.userScrolling = true
-                        if !userScrollDisplacing { userScrollDisplacing = true }
-                        // 通知根视图立即缩回展开的标签栏（与滚动解耦，
-                        // 一次性 transform 动画，不逐帧跟手）
+                    // 只认用户手势滚动（拖动+惯性），程序
+                    // 自动跟随滚动不算（v1.0.13 口径）
+                    // tracking=手指已触屏未拖：同样暂停强制
+                    // 锁底，不在手指下抢滚
+                    let scrolling = phase == .tracking
+                        || phase == .interacting
+                        || phase == .decelerating
+                    scrollFollow.userScrolling = scrolling
+                    if scrolling {
                         if phase == .interacting {
+                            if isOpeningConversation {
+                                isOpeningConversation = false
+                                openingConversationID = nil
+                            }
                             NotificationCenter.default.post(
                                 name: .natsshChatScrollBegan, object: nil)
                         }
                         scrollIdleTask?.cancel()
                         if !isScrollActive { isScrollActive = true }
-                    case .idle:
-                        scrollFollow.userPhase = .idle
-                        scrollFollow.userScrolling = false
-                        if scrollFollow.userDisplacedSinceSettle {
-                            // 用户滚动停稳：几何回调与阶段回调顺序无
-                            // 保证，延后一帧再读最新距底判定（停稳距底
-                            // 超 30 关跟随，轻 flick 不被强拉回底部）；
-                            // 判定前锚底/手动滚底先让路，期间用户重新
-                            // 滚动则判定作废。
-                            scrollFollow.userDisplacedSinceSettle = false
-                            scrollFollow.settlePending = true
-                            let generation = scrollFollow.generation
-                            DispatchQueue.main.async { [self] in
-                                guard generation == scrollFollow.generation,
-                                      scrollFollow.settlePending,
-                                      scrollFollow.userPhase == .idle
-                                else { return }
-                                scrollFollow.settlePending = false
-                                if userScrollDisplacing {
-                                    userScrollDisplacing = false
-                                }
-                                let distance =
-                                    scrollFollow.lastDistanceFromBottom
-                                let settledFollow = AIScrollBottomLogic
-                                    .followBottom(
-                                        current: scrollFollow.followBottom,
-                                        distanceFromBottom: distance,
-                                        phase: .settled)
-                                // 只认用户主动滚动停稳落点：距底超
-                                // 阈值闩锁 settledAway，钉底不再拉回；
-                                // 生成中长高（idle）不走这里不误关。
-                                // 置/清闩锁只认停稳落点：超 30 置位，
-                                // 30 内清位；随后 setFollowBottom
-                                // 不再清闩锁，轻 flick 落点不被拉回
-                                // 闩锁置位经 setSettledAway 同步
-                                // 镜像并立即解绑系统锚定
-                                setSettledAway(AIScrollBottomLogic
-                                    .settledAwayAfterSettle(
-                                        distanceFromBottom: distance))
-                                setFollowBottom(settledFollow)
-                                // 停稳距底 30 以内才补滚到底；停在更远
-                                // 处是手动上滑看历史，不强拉。
-                                if AIScrollBottomLogic
-                                    .shouldScrollAfterSettle(
-                                        distanceFromBottom: distance) {
-                                    bindBottomAnchor()
-                                    scrollToBottomImmediate(proxy, force: true)
-                                    scheduleLandingRetry(proxy)
+                    } else {
+                        // 松手停稳不自动拉回：只有停在底部
+                        // 近底阈值内（用户滑回底部）才恢复
+                        // 锁底并补滚；停在历史中间保持停看，
+                        // 生成内容不强拉。相位与几何回调
+                        // 顺序不定，用实测距底判定不靠滞回。
+                        if phase == .idle,
+                           scrollFollow.lastDistanceFromBottom
+                            <= AIScrollBottomLogic.hideThreshold {
+                            scrollFollow.followBottom = true
+                            if visibleMessageLimit
+                                < AIHistoryWindowLogic.initialLimit,
+                               !engine.conversation.messages.isEmpty {
+                                withoutAnimation {
+                                    visibleMessageLimit =
+                                        AIHistoryWindowLogic.initialLimit
                                 }
                             }
-                        } else if !scrollFollow.settlePending,
-                                  userScrollDisplacing {
-                            userScrollDisplacing = false
+                            if scrollFollow.lastDistanceFromBottom > 1 {
+                                scrollToBottomDeferred(proxy)
+                            }
+                        } else if phase != .idle, isNearBottom {
+                            // 非生成停稳且在底部附近才补滚；
+                            // 停在历史中间不强拉。打开扩窗
+                            // 延后到滑回底部恢复跟随后。
+                            if visibleMessageLimit
+                                < AIHistoryWindowLogic.initialLimit,
+                               scrollFollow.followBottom,
+                               !engine.conversation.messages.isEmpty {
+                                withoutAnimation {
+                                    visibleMessageLimit =
+                                        AIHistoryWindowLogic.initialLimit
+                                }
+                            }
+                            scrollToBottomDeferred(proxy)
                         }
                         if isScrollActive {
-                            // 停滚约 1 秒后淡出
                             scrollIdleTask?.cancel()
                             scrollIdleTask = Task { @MainActor in
                                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -1628,18 +1717,6 @@ struct AIChatView: View {
                                     withAnimation(.easeOut(duration: 0.25)) { isScrollActive = false }
                                 }
                             }
-                        }
-                    case .animating:
-                        scrollFollow.userPhase = .idle
-                        scrollFollow.userScrolling = false
-                        if !scrollFollow.settlePending, userScrollDisplacing {
-                            userScrollDisplacing = false
-                        }
-                    @unknown default:
-                        scrollFollow.userPhase = .idle
-                        scrollFollow.userScrolling = false
-                        if !scrollFollow.settlePending, userScrollDisplacing {
-                            userScrollDisplacing = false
                         }
                     }
                 }
@@ -1652,7 +1729,10 @@ struct AIChatView: View {
                         Button {
                             resumeFollowBottom()
                             isNearBottom = true
-                            withAnimation { proxy.scrollTo(Self.bottomSentinelID, anchor: .bottom) }
+                            withAnimation {
+                                proxy.scrollTo(Self.bottomSentinelID,
+                                               anchor: .bottom)
+                            }
                         } label: {
                             Label(L10n.t("chat.backToBottom", language), systemImage: "arrow.down")
                                 .font(.caption.bold())
@@ -1663,86 +1743,137 @@ struct AIChatView: View {
                         .padding(.bottom, 10)
                         .accessibilityLabel(L10n.t("chat.backToBottomA11y", language))
                         .transition(.opacity)
+                        .animation(.easeInOut(duration: 0.2),
+                                   value: isScrollActive)
                     }
                 }
-                .animation(.easeInOut(duration: 0.2), value: isScrollActive)
-                .animation(.easeInOut(duration: 0.2), value: engine.isStreaming)
-                .onChange(of: engine.conversation.messages.count) { _, _ in
-                    // 生成中工具消息增减由钉底单通道跟随；非生成
-                    // （用户新消息）强制滚底。
-                    bindBottomAnchor()
-                    scrollToBottomImmediate(
-                        proxy,
-                        force: !(engine.isStreaming || engine.isCompacting))
+                // 不给整个 ScrollView 挂 value 动画：isStreaming/
+                // isScrollActive 翻转会把同期全部布局变化（切会话
+                // 重建、菜单返回、消息插入）一起补间成交叉重影。
+                // 浮钮淡入淡出动画只挂浮钮自身（见 overlay）。
+                .onChange(of: engine.conversation.messages.count) {
+                    oldCount, newCount in
+                    visibleMessageLimit =
+                        AIHistoryWindowLogic.limitAfterCountChange(
+                            currentLimit: visibleMessageLimit,
+                            oldTotal: oldCount, newTotal: newCount)
+                    scrollToBottomDeferred(proxy)
                 }
-                .onChange(of: streamSignature) { _, _ in
-                    scrollToBottomImmediate(proxy)
+                .onChange(of: streamingContentSignature) { _, _ in
+                    scrollToBottomDeferred(proxy)
                 }
-                .onChange(of: engine.isStreaming) { _, streaming in
-                    // 开始/结束流式时思考指示行增减高度，立即补滚保持
-                    // 贴底；生成中启动定时钉底持续跟随，结束停钉并
-                    // 做落点校验，确保真落底不留半空
-                    scrollToBottomImmediate(proxy, force: true)
-                    if streaming {
-                        bindBottomAnchor()
-                        startPinTimer(proxy)
-                    } else {
-                        if !engine.isCompacting { stopPinTimer() }
-                        scheduleLandingRetry(proxy)
-                    }
+                .onChange(of: engine.isStreaming) { was, now in
+                    // 运行结束思考折叠/最终答案落定强制收尾贴底
+                    scrollToBottomDeferred(proxy, force: was && !now)
                 }
-                .onChange(of: engine.isCompacting) { _, compacting in
-                    scrollToBottomImmediate(proxy, force: true)
-                    if compacting {
-                        bindBottomAnchor()
-                        startPinTimer(proxy)
-                    } else {
-                        if !engine.isStreaming { stopPinTimer() }
-                        scheduleLandingRetry(proxy)
-                    }
+                .onChange(of: engine.isCompacting) { was, now in
+                    scrollToBottomDeferred(proxy, force: was && !now)
                 }
                 .onChange(of: engine.errorMessage) { _, _ in
-                    scrollToBottomImmediate(proxy, force: true)
+                    scrollToBottomDeferred(proxy, force: true)
+                }
+                .onChange(of: attachmentProcessingCount) { _, _ in
+                    scrollToBottomDeferred(proxy)
+                }
+                .onChange(of: attachments.count) { _, _ in
+                    // 待发区出现/发送清空（图片/照片/视频/
+                    // 文件）容器缩放外的直接贴底通道
+                    scrollToBottomDeferred(proxy)
                 }
                 .onChange(of: sessions.currentID) { _, _ in
                     editingMessageID = nil
+                    // 首帧只渲染最近几条降首帧同步成本
+                    // （Markdown 解析+富文本+排版测量），
+                    // 内容可见（哨兵出现）后扩到 initialLimit
+                    // （见哨兵 onAppear 的 openingContentDisplayed）
+                    // 空会话（新聊天）直接给完整窗口，不压到
+                    // 首帧条数，否则聊几条就冒「加载更早」
+                    visibleMessageLimit =
+                        engine.conversation.messages.isEmpty
+                        ? AIHistoryWindowLogic.initialLimit
+                        : AIHistoryWindowLogic.openingFirstFrameLimit
+                    isOpeningConversation =
+                        !engine.conversation.messages.isEmpty
+                    openingConversationID =
+                        isOpeningConversation ? sessions.currentID : nil
                     resetScrollState()
-                    // 切入正在生成的会话补启动钉底：reset 已停旧钉，
-                    // 生成标志无变化、视图不重现，靠这里重启。
-                    if AIScrollBottomLogic.shouldRestartPinAfterReset(
-                        isGenerating: engine.isStreaming
-                            || engine.isCompacting) {
-                        bindBottomAnchor()
-                        startPinTimer(proxy)
+                    // 切回定位不只靠锚与几何回调：下一帧
+                    // 显式定位，历史锁底、新聊天顶锚，
+                    // 无需手滑动；会话已再切走则放弃
+                    let switchedID = sessions.currentID
+                    let switchedEmpty =
+                        engine.conversation.messages.isEmpty
+                    DispatchQueue.main.async { [self] in
+                        guard sessions.currentID == switchedID
+                        else { return }
+                        if switchedEmpty {
+                            proxy.scrollTo("chat-top", anchor: .top)
+                        } else {
+                            scrollToBottomDeferred(proxy, force: true)
+                        }
                     }
-                }
-                .onAppear {
-                    // 进会话时已在生成（切回生成中的会话）：续上钉底
-                    if engine.isStreaming || engine.isCompacting {
-                        startPinTimer(proxy)
-                    }
-                    if engine.conversation.messages.isEmpty {
-                        proxy.scrollTo("chat-top", anchor: .top)
-                    } else {
-                        bindBottomAnchor()
-                        proxy.scrollTo(Self.bottomSentinelID, anchor: .bottom)
-                        // 懒加载高度测准后再补一次落底，用户已上滑
-                        // （跟随已关或正在滚动）则放弃，不强拉；
-                        // 切会话 reset 后旧任务凭代次作废
-                        let generation = scrollFollow.generation
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 350_000_000)
-                            guard generation == scrollFollow.generation,
-                                  !scrollFollow.userScrolling,
-                                  scrollFollow.followBottom
-                            else { return }
-                            proxy.scrollTo(Self.bottomSentinelID, anchor: .bottom)
+                    // 防永久转圈的最后兜底：8 秒仍无已显示
+                    // 信号才清指示（正常路径几何定位/哨兵
+                    // 出现即清，不按固定时长猜首帧）；兜底
+                    // 只清指示不扩窗，用户可能正在停看，
+                    // 前置插入会让阅读位跳动
+                    let openingID = sessions.currentID
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                        if sessions.currentID == openingID,
+                           openingConversationID == openingID {
+                            isOpeningConversation = false
+                            openingConversationID = nil
                         }
                     }
                 }
-            }
-            .onDisappear {
-                stopPinTimer()
+                .onChange(of: scrollResetToken) { _, _ in
+                    // 打开定位兜底：几何高度回调若因高度与上一
+                    // 会话相同未触发，100ms 后主动定位实现
+                    // 最近内容，不等手滑动；几何已定位则跳过
+                    guard isOpeningConversation,
+                          let openingID = openingConversationID
+                    else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 100_000_000)
+                        guard openingConversationID == openingID,
+                              sessions.currentID == openingID,
+                              !scrollFollow.openingScrollIssued
+                        else { return }
+                        scrollFollow.openingScrollIssued = true
+                        scrollToBottomDeferred(proxy, force: true)
+                    }
+                }
+                .overlay(alignment: .center) {
+                    if isOpeningConversation {
+                        ProgressView()
+                            .padding(14)
+                            .background(Capsule()
+                                .fill(GlassTheme.barSurface.opacity(0.94)))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .onAppear {
+                    if engine.conversation.messages.isEmpty {
+                        isOpeningConversation = false
+                        openingConversationID = nil
+                        proxy.scrollTo("chat-top", anchor: .top)
+                    } else if scrollFollow.followBottom {
+                        proxy.scrollTo(Self.bottomSentinelID,
+                                       anchor: .bottom)
+                        // 懒加载高度测准后再补一次落底；
+                        // 停看态（手动上滑离底）不强拉，
+                        // 手指拖动中放弃
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            guard !scrollFollow.userScrolling,
+                                  scrollFollow.followBottom
+                            else { return }
+                            proxy.scrollTo(Self.bottomSentinelID,
+                                           anchor: .bottom)
+                        }
+                    }
+                }
             }
             .alert(L10n.t("chat.truncateConfirmTitle", language),
                    isPresented: Binding(
@@ -1924,11 +2055,19 @@ struct AIChatView: View {
                 }
             }
         }
-        .sheet(isPresented: $showHistory) {
-            AIHistoryView(onPick: { conversation in
+        .sheet(isPresented: $showHistory, onDismiss: {
+            // 关闭动画完成后再切会话整树重建，不与 sheet
+            // 转场叠加（重影/空屏根因之一）
+            guard let conversation = pendingHistoryPick else { return }
+            pendingHistoryPick = nil
+            withoutAnimation {
                 sessions.switchTo(conversation)
-                ai.markOpen(conversation.id)
                 selectedServerID = conversation.serverID
+            }
+            ai.markOpen(conversation.id)
+        }) {
+            AIHistoryView(onPick: { conversation in
+                pendingHistoryPick = conversation
             }, onDelete: { conversation in
                 // 删的是正在编辑的会话：待发回填随会话一起丢弃；
                 // 其它待发附件保留并作为原文件引用计数的一部分。
@@ -2175,38 +2314,6 @@ struct AIChatView: View {
         }
     }
 
-
-    /// 一轮过程分组：用户消息之后、最终答复之前的思考/工具/网页动作，
-    /// 运行结束后收成一条小栏；最终答复本身的思考也算过程。
-    /// 一次构建 messageID -> 过程组映射，行渲染只查字典，避免长会话 O(n²)。
-    private var processGroupByMessageID: [UUID: (key: UUID, items: [AIMessage])] {
-        var groups: [UUID: (key: UUID, items: [AIMessage])] = [:]
-        var segment: [AIMessage] = []
-        func finish(_ segment: [AIMessage]) {
-            guard let finalIndex = segment.lastIndex(where: {
-                $0.role == .assistant && $0.hasVisibleContent && !$0.isLocalOnly
-            }) else { return }
-            var process = Array(segment[..<finalIndex]).filter {
-                $0.role == .tool || ($0.role == .assistant && !$0.isLocalOnly
-                    && ($0.hasVisibleContent || $0.hasVisibleReasoning))
-            }
-            if segment[finalIndex].hasVisibleReasoning {
-                process.append(segment[finalIndex])
-            }
-            if let first = process.first {
-                for item in process { groups[item.id] = (first.id, process) }
-            }
-        }
-        for message in engine.conversation.messages {
-            if message.role == .user {
-                finish(segment); segment = []
-            } else {
-                segment.append(message)
-            }
-        }
-        if !engine.isStreaming && !engine.isCompacting { finish(segment) }
-        return groups
-    }
 
     @ViewBuilder
     private func processSummaryBar(key: UUID, items: [AIMessage]) -> some View {
@@ -2471,6 +2578,9 @@ struct AIChatView: View {
                                 attachment: att, language: language,
                                 onPreview: { previewAttachment = att },
                                 onRemove: {
+                                    attachmentParseTasks
+                                        .removeValue(forKey: att.id)?
+                                        .cancel()
                                     attachments.removeAll { $0.id == att.id }
                                     deletePendingStoredFiles(
                                         candidates: [att],
@@ -2592,6 +2702,10 @@ struct AIChatView: View {
 
     private func discardPendingAttachments() {
         let candidates = attachments
+        for att in candidates {
+            attachmentParseTasks.removeValue(forKey: att.id)?
+                .cancel()
+        }
         attachments = []
         deletePendingStoredFiles(candidates: candidates,
                                  retainedPending: [])
@@ -2599,32 +2713,79 @@ struct AIChatView: View {
 
     /// 附件追加统一入口：数量/视觉图总量超限明确提示，不静默丢弃；
     /// 被拒附件刚复制的原文件立即清理，不留残留。
-    private func appendAttachment(_ att: AIAttachment) {
+    @discardableResult
+    private func appendAttachment(_ att: AIAttachment) -> Bool {
         guard AIAttachmentLimits.canAppend(existing: attachments, new: att) else {
             deletePendingStoredFiles(candidates: [att],
                                      retainedPending: attachments)
             attachmentError = L10n.cf("chat.attach.tooMany",
                                       AIAttachmentLimits.maxAttachmentsPerMessage)
-            return
+            return false
         }
         attachments.append(att)
+        return true
+    }
+
+    /// 选文件即占位上屏：附件卡立即显示解析中（note），
+    /// 解析后台进行不阻塞发送首屏；解析完成原地更新待发
+    /// 附件，失败在卡上明说原因。已发送的占位由引擎等
+    /// 解析写回消息（任务已转移，这里观察者不重复处理）；
+    /// 待发区移除/丢弃的占位，解析出的原文件无引用清理。
+    private func startFileAttachmentParse(_ url: URL) {
+        let placeholder = AIAttachmentParseLogic.placeholder(
+            name: url.lastPathComponent,
+            byteCount: AIAttachmentLoader.fileSize(at: url))
+        guard appendAttachment(placeholder) else { return }
+        let task = Task {
+            try await AIAttachmentLoader.fileAttachmentAsync(url: url)
+        }
+        attachmentParseTasks[placeholder.id] = task
+        Task { @MainActor in
+            do {
+                let parsed = try await task.value
+                finishComposerParse(id: placeholder.id, parsed: parsed)
+            } catch {
+                finishComposerParse(id: placeholder.id, error: error)
+            }
+        }
+    }
+
+    private func finishComposerParse(id: UUID,
+                                     parsed: AIAttachment) {
+        // 任务已转移给引擎（已发送）时这里不处理，引擎写回消息
+        guard attachmentParseTasks.removeValue(forKey: id) != nil
+        else { return }
+        guard let index = attachments.firstIndex(where: { $0.id == id })
+        else {
+            // 占位已被移除/丢弃：解析出的原文件无引用，清理
+            deletePendingStoredFiles(candidates: [parsed],
+                                     retainedPending: attachments)
+            return
+        }
+        let others = attachments.filter { $0.id != id }
+            .reduce(0) { $0 + $1.visualBase64Chars }
+        attachments[index] = AIAttachmentParseLogic.completed(
+            parsed, placeholderID: id,
+            otherVisualBase64Chars: others)
+    }
+
+    private func finishComposerParse(id: UUID, error: Error) {
+        guard attachmentParseTasks.removeValue(forKey: id) != nil
+        else { return }
+        guard let index = attachments.firstIndex(where: { $0.id == id })
+        else { return }
+        // 失败原因写回附件卡 note 明说，不弹窗打断、不假装已解析
+        attachments[index] = AIAttachmentParseLogic.failed(
+            placeholder: attachments[index],
+            reason: error.localizedDescription)
     }
 
     private var attachMenuButton: some View {
         Menu {
             Button {
                 filePicker.present { urls in
-                    Task {
-                        attachmentProcessingCount += 1
-                        defer { attachmentProcessingCount -= 1 }
-                        for url in urls {
-                            do {
-                                appendAttachment(
-                                    try await AIAttachmentLoader.fileAttachmentAsync(url: url))
-                            } catch {
-                                attachmentError = error.localizedDescription
-                            }
-                        }
+                    for url in urls {
+                        startFileAttachmentParse(url)
                     }
                 }
             } label: {
@@ -2705,7 +2866,7 @@ struct AIChatView: View {
         // 空会话不入库、不进 Open Chats；发第一条消息时才存。
         // 目标服务器继承当前选择（空状态页有明示，可在下方切换）。
         discardPendingAttachments()
-        _ = sessions.newChat()
+        withoutAnimation { _ = sessions.newChat() }
         input = ""
         editingMessageID = nil
     }
@@ -2740,7 +2901,7 @@ struct AIChatView: View {
             ai.markOpen(engine.conversation.id)
         }
         discardPendingAttachments()
-        _ = sessions.newChat()
+        withoutAnimation { _ = sessions.newChat() }
         input = ""
         editingMessageID = nil
         selectedServerID = nil
@@ -2751,6 +2912,24 @@ struct AIChatView: View {
     private func submit() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
+        // 无模型/生成中拒绝发送时不清空输入与附件、
+        // 不转移解析任务：占位附件继续解析原地更新，
+        // 不永久解析中无人接收（互审 P1）
+        if engine.isStreaming || engine.isCompacting {
+            engine.errorMessage = L10n.c("chat.generatingSwitchNote")
+            return
+        }
+        if ai.activeProvider?.selectedModel.isEmpty != false,
+           attachments.isEmpty,
+           AISlashCommand.parse(text) == nil {
+            engine.errorMessage = L10n.c("chat.noModel")
+            return
+        }
+        if ai.activeProvider?.selectedModel.isEmpty != false,
+           !attachments.isEmpty {
+            engine.errorMessage = L10n.c("chat.noModel")
+            return
+        }
         // 发出新消息即恢复跟随并清闩锁，回复流式期间保持贴底
         resumeFollowBottom()
         input = ""
@@ -2761,13 +2940,22 @@ struct AIChatView: View {
         }
         let sending = attachments
         attachments = []
+        // 仍在解析的占位附件任务转移给引擎：消息先上屏，
+        // 引擎等解析完成写回附件后才组装发送请求
+        var parseTasks: [UUID: Task<AIAttachment, Error>] = [:]
+        for id in AIAttachmentParseLogic.pendingIDs(in: sending) {
+            if let task = attachmentParseTasks.removeValue(forKey: id) {
+                parseTasks[id] = task
+            }
+        }
         let replacing = editingMessageID.flatMap { id in
             engine.conversation.messages.contains { $0.id == id } ? id : nil
         }
         editingMessageID = nil
         engine.send(text: text.isEmpty ? L10n.t("chat.pleaseViewAttachment", language) : text,
                     attachments: sending, ai: ai, server: selectedServer,
-                    replacingFrom: replacing)
+                    replacingFrom: replacing,
+                    attachmentParseTasks: parseTasks)
     }
 
     private func handleSlash(_ command: AISlashCommand, raw: String) {
@@ -2935,14 +3123,18 @@ struct AIHistoryView: View {
             // 普通 VStack（不用 Lazy/DisclosureGroup）：懒加载容器里
             // 展开高度变化会让点击区域与画面错位，点上组误触下组。
             ScrollView {
+                // 分组只算一次：此前 body 内多次读计算属性，
+                // 每次都全量重分组+搜索匹配，sheet 转场首帧
+                // 就重复跑数遍，长历史打开空屏/发黑。
+                let historyGroups = groups
                 VStack(spacing: GlassTheme.cardSpacing) {
-                    if groups.isEmpty {
+                    if historyGroups.isEmpty {
                         GlassCard {
                             Text(L10n.t(ai.conversations.isEmpty ? "chat.history.empty" : "chat.history.noMatch", language))
                                 .foregroundStyle(GlassTheme.readableSecondary)
                         }
                     }
-                    ForEach(groups) { group in
+                    ForEach(historyGroups) { group in
                         categoryCard(group)
                     }
                 }

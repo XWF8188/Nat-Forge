@@ -57,6 +57,11 @@ struct NatSSHApp: App {
             .environment(\.locale, Locale(identifier: language.localeID))
             .onChange(of: scenePhase) { _, phase in
                 lockManager.handleScenePhase(phase)
+                // 进后台立即 flush 最新落盘快照并保活写完：
+                // 发送后切后台被杀不丢消息。
+                if phase != .active {
+                    aiStore.flushPendingSave()
+                }
             }
             .onChange(of: lockManager.isLocked) { _, locked in
                 if locked {

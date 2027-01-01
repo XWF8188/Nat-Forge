@@ -260,8 +260,13 @@ struct AICopyButton: View {
 enum AIMarkdownTextRun {
     private static let cache = NSCache<NSString, NSAttributedString>()
 
-    static func attributed(blocks: [AIMarkdownBlock]) -> NSAttributedString {
-        let key = "\(AIFont.body().pointSize)|\(blocks)" as NSString
+    static func attributed(text: String, segmentIndex: Int,
+                           blocks: [AIMarkdownBlock]) -> NSAttributedString {
+        // 缓存键用原文+分段序号，不 stringify 全部 blocks
+        // ——长消息每次 body 求值拼整篇字符串是首帧/滚动
+        // 的隐形成本；序号防同文多段撞键串内容
+        let key = "\(AIFont.body().pointSize)|\(segmentIndex)|\(text)"
+            as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let result = build(blocks)
         cache.setObject(result, forKey: key)
@@ -367,18 +372,19 @@ struct AIMarkdownView: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                segmentView(segment)
+            ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                segmentView(segment, index: index)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func segmentView(_ segment: Segment) -> some View {
+    private func segmentView(_ segment: Segment, index: Int) -> some View {
         switch segment {
         case .textRun(let blocks):
-            AISelectableText(attributed: AIMarkdownTextRun.attributed(blocks: blocks))
+            AISelectableText(attributed: AIMarkdownTextRun.attributed(
+                text: text, segmentIndex: index, blocks: blocks))
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .code(let language, let code):
             AICodeBlockView(language: language, code: code)

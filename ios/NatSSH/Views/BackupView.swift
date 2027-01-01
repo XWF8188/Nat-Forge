@@ -1047,6 +1047,9 @@ struct BackupSettingsSection: View {
         busy = true
         defer { busy = false; self.preview = nil }
         do {
+            // 恢复写入前先作废并排空 AI 在途旧快照写，
+            // 旧值不覆盖恢复数据（互审 P0）
+            aiStore.prepareForRestore()
             try BackupService.apply(preview)
             // 热刷新：各内存 store 重读恢复后的 defaults，立即生效不重启；
             // 顺序上先重载日志再记本次导入，免得新条目被旧日志盖掉。
