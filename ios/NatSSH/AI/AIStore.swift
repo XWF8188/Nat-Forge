@@ -94,15 +94,30 @@ final class AIStore: ObservableObject {
     }
 
     /// 线程安全写锁盒：任意线程持锁写快照，互斥保顺序。
+    /// 主线程等锁时泵 RunLoop 不硬阻塞：在途后台写的
+    /// defaults 落盘与 MainActor 完成回调都要主 RunLoop
+    /// 推进，主线程同步等锁会与之互等（CI 置顶测试挂死
+    /// 即此环：upsert 异步写在途，setPinned 同步 save
+    /// 等写锁，后台写等主线程推进，60 秒时限耗尽）。
+    /// 递归锁防 defaults 变更观察者在持锁线程重入 save
+    /// 自死锁；重入的内层写递增代次，外层逐键校验即停，
+    /// 不覆盖内层新数据。
     private final class SaveWriteLockBox: @unchecked Sendable {
-        private let lock = NSLock()
+        private let lock = NSRecursiveLock()
         func withLock(_ body: () -> Void) {
-            lock.lock()
+            if Thread.isMainThread {
+                while !lock.try() {
+                    RunLoop.current.run(
+                        until: Date().addingTimeInterval(0.005))
+                }
+            } else {
+                lock.lock()
+            }
             defer { lock.unlock() }
             body()
         }
-        /// 等在途写完成（排空）：只等持锁的编码+写，
-        /// 持锁方不回调主线程，不会与主线程互等死锁。
+        /// 等在途写完成（排空）：主线程走泵 RunLoop 等待，
+        /// 与 withLock 同理不与后台写互等。
         func drain() { withLock {} }
     }
 

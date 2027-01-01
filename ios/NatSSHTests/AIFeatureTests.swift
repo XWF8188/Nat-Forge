@@ -1552,13 +1552,22 @@ final class AIFeatureTests: XCTestCase {
         // 落盘异步化：flush 后轮询 defaults 落达再重读断言，
         // 异步让出主 actor，不等在途标记（标记清位时序
         // 与落达不一致时等待会挂到测试超时）
+        // 只解会话键轮询，不每 50ms 全量 init AIStore
+        // （load 全表+技能合并占满主 actor，饿住在途写
+        // 的 MainActor 完成回调，慢模拟器上放大互等）
+        func persistedPinned() -> Bool? {
+            guard let data = defaults.data(forKey: "ai.conversations.v1"),
+                  let list = try? JSONDecoder().decode(
+                    [AIConversation].self, from: data) else { return nil }
+            return list.first?.isPinned
+        }
         func waitPinned(_ expected: Bool) async {
             store.flushPendingSave()
             let deadline = Date().addingTimeInterval(10)
-            while Date() < deadline,
-                  AIStore(defaults: defaults).conversations.first?.isPinned != expected {
+            while Date() < deadline, persistedPinned() != expected {
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
+            XCTAssertEqual(persistedPinned(), expected)
             XCTAssertEqual(AIStore(defaults: defaults).conversations.first?.isPinned, expected)
         }
         var conversation = AIConversation()
